@@ -1,0 +1,30 @@
+{
+  "title": "Networking Basics",
+  "questions": [
+    {
+      "text": "Which transport protocol makes sure data arrives in order?",
+      "options": ["UDP", "TCP", "IP", "ICMP"],
+      "answer": 1
+    },
+    {
+      "text": "How many bits are in an IPv4 address?",
+      "options": ["16", "32", "64", "128"],
+      "answer": 1
+    },
+    {
+      "text": "Which layer of the OSI model does a router work at?",
+      "options": ["Physical", "Data link", "Network", "Transport"],
+      "answer": 2
+    },
+    {
+      "text": "What does CRC stand for?",
+      "options": [
+        "Cyclic Redundancy Check",
+        "Central Routing Code",
+        "Checked Receive Count",
+        "Common Retry Channel"
+      ],
+      "answer": 0
+    }
+  ]
+}
