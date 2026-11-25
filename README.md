@@ -68,6 +68,10 @@ Example:
 4681d619 {"type": "JOIN", "code": "4821", "name": "Ana"}
 ```
 
+## Running It
+
+Start the server with `python server.py`. It listens on port 5000, and the admin password is `kahost`. Clients connect with the server laptop's IP address. See [docs/protocol.md](docs/protocol.md) for every message and how to build a client on top of the server.
+
 ## Timeline
 
 | Date         | Objective                                                     |
