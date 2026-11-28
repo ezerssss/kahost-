@@ -72,6 +72,16 @@ Example:
 
 Start the server with `python server.py`. It listens on port 5000, and the admin password is `kahost`. Clients connect with the server laptop's IP address. See [docs/protocol.md](docs/protocol.md) for every message and how to build a client on top of the server.
 
+### Admin client
+
+With the server running, start the admin window from the project root in a separate terminal:
+
+```
+python -m admin.app
+```
+
+Enter the server laptop's host address and the admin password. The client uses `protocol.PORT` (5000) by default. It supports quiz creation, room creation, student lobby controls, and starting or ending quizzes. See [admin/README.md](admin/README.md) for the client layout and workflow details.
+
 ## Timeline
 
 | Date         | Objective                                                     |
