@@ -144,7 +144,9 @@ class AdminConnection:
                     self.messages.put(
                         {
                             "type": "PROTOCOL_ERROR",
-                            "message": "Received a protocol message that is not an object.",
+                            "message": (
+                                "Received a protocol message that is not an object."
+                            ),
                         }
                     )
                 else:

@@ -1,0 +1,1 @@
+"""Tkinter admin client package."""
