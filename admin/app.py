@@ -298,8 +298,9 @@ class AdminApp:
                 None,
             )
             if active is not None:
+                phase = "starting" if active["state"] == "starting" else "running"
                 room["status"] = (
-                    f"Room {active['code']} is already running. The server's QUESTION "
+                    f"Room {active['code']} is already {phase}. The server's QUESTION "
                     "messages do not include a room code, so only one quiz can run "
                     "at a time in this client."
                 )
@@ -331,8 +332,8 @@ class AdminApp:
         room["pending"].discard(request)
         room["status_error"] = False
         if request == "START_QUIZ":
-            room["state"] = "running"
-            room["status"] = "Quiz started. Waiting for the first question."
+            room["state"] = "starting"
+            room["status"] = "Start accepted. Waiting for the first question."
             self.active_room_code = room["code"]
         elif request == "END_QUIZ":
             if room["state"] == "lobby":
@@ -353,7 +354,8 @@ class AdminApp:
         room["pending"].discard(request)
         if request == "START_QUIZ":
             if reason == "already_started":
-                room["state"] = "running"
+                room["state"] = "starting"
+                room["status"] = "Quiz is starting. Waiting for its first question."
                 self.active_room_code = room["code"]
             else:
                 room["state"] = "lobby"
@@ -363,7 +365,7 @@ class AdminApp:
                 self.active_room_code = None
         messages = {
             "no_room": "The server no longer has this room.",
-            "already_started": "This quiz has already started.",
+            "already_started": "Quiz already started. Waiting for its next question.",
             "no_players": "At least one student must join before starting.",
             "no_player": f"{action['name']} is no longer in this room.",
         }
@@ -393,9 +395,9 @@ class AdminApp:
         # QUESTION has no room code in the current protocol. The client limits
         # active quizzes to one so this event can be assigned without guessing.
         room = self.rooms.get(self.active_room_code)
-        if room is None or room["state"] not in ("running", "ending"):
+        if room is None or room["state"] not in ("starting", "running", "ending"):
             return
-        if room["state"] != "ending":
+        if room["state"] in ("starting", "lobby"):
             room["state"] = "running"
         room["question"] = {
             "number": message.get("number"),
