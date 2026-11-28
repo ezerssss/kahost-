@@ -13,10 +13,13 @@ class AdminLoginApp:
         self.connection = None
         self.connected = False
         self.authenticating = False
+        self.logged_in = False
+        self.pending_request = None
+        self.quiz_by_item = {}
 
         root.title("Kahost Admin")
-        root.geometry("460x440")
-        root.minsize(400, 400)
+        root.geometry("500x540")
+        root.minsize(430, 440)
         root.protocol("WM_DELETE_WINDOW", self.close)
         root.bind("<Return>", self._submit)
 
@@ -129,19 +132,137 @@ class AdminLoginApp:
             self._set_status(
                 message.get("message", "Invalid server response."), error=True
             )
-        elif kind == "ERROR" and message.get("request") == "ADMIN_LOGIN":
-            self.authenticating = False
-            reason = message.get("reason")
-            if reason == "wrong_password":
-                detail = "The password was not accepted."
-            else:
-                detail = f"Sign-in failed: {reason or 'server error'}."
-            self._set_status(detail, error=True)
-            self.password_entry.configure(state=tk.NORMAL)
-            self.submit_button.configure(text="Try again", state=tk.NORMAL)
-            self.password_entry.focus_set()
+        elif kind == "ERROR":
+            request = message.get("request")
+            if request == "ADMIN_LOGIN" and not self.logged_in:
+                self._handle_login_error(message)
+            elif self.pending_request is not None and request == self.pending_request:
+                self._handle_request_error(message)
         elif kind == "OK" and message.get("request") == "ADMIN_LOGIN":
-            self._show_placeholder()
+            if not self.logged_in:
+                self.logged_in = True
+                self._show_dashboard()
+        elif (
+            kind == "QUIZ_LIST"
+            and self.logged_in
+            and message.get("request") == "LIST_QUIZZES"
+            and self.pending_request == "LIST_QUIZZES"
+        ):
+            self._populate_quizzes(message.get("quizzes", []))
+        elif (
+            kind == "ROOM_CREATED"
+            and self.logged_in
+            and message.get("request") == "CREATE_ROOM"
+            and self.pending_request == "CREATE_ROOM"
+        ):
+            self.pending_request = None
+            code = message.get("code")
+            self.join_code_var.set(f"Join code: {code}" if code else "")
+            self._update_dashboard_controls()
+            if code:
+                self._set_status("Room created. Share this code with students.")
+            else:
+                self._set_status("The server created a room without a join code.", error=True)
+
+    def _handle_login_error(self, message):
+        self.authenticating = False
+        reason = message.get("reason")
+        if reason == "wrong_password":
+            detail = "The password was not accepted."
+        else:
+            detail = f"Sign-in failed: {reason or 'server error'}."
+        self._set_status(detail, error=True)
+        self.password_entry.configure(state=tk.NORMAL)
+        self.submit_button.configure(text="Try again", state=tk.NORMAL)
+        self.password_entry.focus_set()
+
+    def _handle_request_error(self, message):
+        request = self.pending_request
+        reason = message.get("reason", "server error")
+        self.pending_request = None
+        self._update_dashboard_controls()
+        if request == "LIST_QUIZZES":
+            self._set_status(f"Could not load quizzes: {reason}.", error=True)
+        elif request == "CREATE_ROOM":
+            self._set_status(f"Could not create the room: {reason}.", error=True)
+
+    def _request_quizzes(self):
+        if not self.connected or self.pending_request is not None:
+            return
+        self.pending_request = "LIST_QUIZZES"
+        self._update_dashboard_controls()
+        self._set_status("Loading quizzes…")
+        try:
+            self.connection.send({"type": "LIST_QUIZZES"})
+        except (ConnectionError, OSError) as error:
+            self._connection_failed(str(error))
+
+    def _populate_quizzes(self, quizzes):
+        self.pending_request = None
+        self.quiz_by_item.clear()
+        for item in self.quiz_tree.get_children():
+            self.quiz_tree.delete(item)
+
+        if not isinstance(quizzes, list):
+            quizzes = []
+        for index, quiz in enumerate(quizzes):
+            if not isinstance(quiz, dict) or not isinstance(quiz.get("id"), str):
+                continue
+            item = f"quiz-{index}"
+            self.quiz_by_item[item] = quiz
+            self.quiz_tree.insert(
+                "",
+                "end",
+                iid=item,
+                values=(quiz.get("title", quiz["id"]), quiz.get("questions", 0)),
+            )
+
+        self._update_dashboard_controls()
+        if self.quiz_by_item:
+            self._set_status("Select a quiz to open a room.")
+        else:
+            self._set_status("No saved quizzes yet. The quiz builder is coming next.")
+
+    def _selection_changed(self, _event=None):
+        self._update_dashboard_controls()
+
+    def _update_dashboard_controls(self):
+        if not hasattr(self, "quiz_tree"):
+            return
+        available = self.connected and self.pending_request is None
+        self.refresh_button.configure(state=tk.NORMAL if available else tk.DISABLED)
+        can_create = available and bool(self.quiz_tree.selection())
+        self.create_room_button.configure(
+            state=tk.NORMAL if can_create else tk.DISABLED
+        )
+
+    def _create_room(self):
+        if self.pending_request == "LIST_QUIZZES":
+            self._set_status("Wait for the quiz list to finish loading.")
+            return
+        if self.pending_request is not None:
+            self._set_status("Wait for the current request to finish.")
+            return
+
+        selection = self.quiz_tree.selection()
+        if not selection:
+            self._set_status("Select a quiz before creating a room.", error=True)
+            return
+        quiz = self.quiz_by_item.get(selection[0])
+        if quiz is None:
+            self._set_status(
+                "That quiz is no longer available. Refresh the list.", error=True
+            )
+            return
+
+        self.pending_request = "CREATE_ROOM"
+        self.join_code_var.set("")
+        self._update_dashboard_controls()
+        self._set_status("Creating room…")
+        try:
+            self.connection.send({"type": "CREATE_ROOM", "quiz": quiz["id"]})
+        except (ConnectionError, OSError) as error:
+            self._connection_failed(str(error))
 
     def _connection_failed(self, detail):
         self.authenticating = False
@@ -151,6 +272,14 @@ class AdminLoginApp:
         if connection is not None:
             connection.stop_polling()
             connection.disconnect()
+        if self.logged_in:
+            self.pending_request = None
+            self._update_dashboard_controls()
+            self._set_status(
+                f"Connection lost: {detail}. Close and reopen the admin client to reconnect.",
+                error=True,
+            )
+            return
         self._set_form_state(tk.NORMAL)
         self.submit_button.configure(text="Connect and sign in", state=tk.NORMAL)
         self._set_status(f"Could not sign in: {detail}", error=True)
@@ -163,8 +292,9 @@ class AdminLoginApp:
         self.status_var.set(message)
         self.status_label.configure(style="Error.TLabel" if error else "TLabel")
 
-    def _show_placeholder(self):
+    def _show_dashboard(self):
         self.authenticating = False
+        self.pending_request = None
         self.root.unbind("<Return>")
         for widget in self.content.winfo_children():
             widget.destroy()
@@ -173,10 +303,64 @@ class AdminLoginApp:
         )
         ttk.Label(
             self.content,
-            text="Admin dashboard coming next.",
-            font=("TkDefaultFont", 13),
-            wraplength=360,
-        ).pack(anchor="w", pady=(24, 0))
+            text="Quiz dashboard",
+            font=("TkDefaultFont", 15),
+        ).pack(anchor="w", pady=(12, 16))
+
+        toolbar = ttk.Frame(self.content)
+        toolbar.pack(fill="x", pady=(0, 7))
+        ttk.Label(toolbar, text="Your quizzes").pack(side="left")
+        self.refresh_button = ttk.Button(
+            toolbar, text="Refresh", command=self._request_quizzes
+        )
+        self.refresh_button.pack(side="right")
+
+        list_frame = ttk.Frame(self.content)
+        list_frame.pack(fill="both", expand=True)
+        self.quiz_tree = ttk.Treeview(
+            list_frame,
+            columns=("title", "questions"),
+            show="headings",
+            selectmode="browse",
+            height=7,
+        )
+        self.quiz_tree.heading("title", text="Quiz")
+        self.quiz_tree.heading("questions", text="Questions")
+        self.quiz_tree.column("title", anchor="w", width=250)
+        self.quiz_tree.column("questions", anchor="center", width=90, stretch=False)
+        scrollbar = ttk.Scrollbar(
+            list_frame, orient="vertical", command=self.quiz_tree.yview
+        )
+        self.quiz_tree.configure(yscrollcommand=scrollbar.set)
+        self.quiz_tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self.quiz_tree.bind("<<TreeviewSelect>>", self._selection_changed)
+
+        self.create_room_button = ttk.Button(
+            self.content,
+            text="Create room",
+            command=self._create_room,
+            state=tk.DISABLED,
+        )
+        self.create_room_button.pack(fill="x", pady=(12, 8), ipady=4)
+        self.join_code_var = tk.StringVar(value="")
+        self.join_code_label = ttk.Label(
+            self.content,
+            textvariable=self.join_code_var,
+            font=("TkDefaultFont", 21, "bold"),
+        )
+        self.join_code_label.pack(anchor="center", pady=(0, 8))
+
+        self.status_var = tk.StringVar(value="Loading quizzes…")
+        self.status_label = ttk.Label(
+            self.content, textvariable=self.status_var, wraplength=360
+        )
+        self.status_label.pack(anchor="w", pady=(4, 0))
+        ttk.Label(
+            self.content,
+            text="Quiz editor and room controls are coming next.",
+        ).pack(anchor="w", pady=(10, 0))
+        self._request_quizzes()
 
     def close(self):
         if self.connection is not None:
