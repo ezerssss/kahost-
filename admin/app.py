@@ -25,6 +25,9 @@ class AdminApp:
         self.pending_create_quiz = None
         self.active_room_code = None
         self.password = ""
+        self.crc_test_var = tk.BooleanVar(value=False)
+        self.crc_test_feedback = tk.StringVar(value="")
+        self.crc_test_requests = []
         self.login_view = None
         self.dashboard = None
         self.editor = None
@@ -34,7 +37,53 @@ class AdminApp:
         root.minsize(520, 600)
         root.protocol("WM_DELETE_WINDOW", self.close)
         ttk.Style(root).configure("Error.TLabel", foreground="#a12d2d")
+        crc_bar = ttk.Frame(root, padding=(14, 8, 14, 0))
+        crc_bar.pack(fill="x", side="top")
+        ttk.Checkbutton(
+            crc_bar,
+            text="Corrupt next message (CRC test)",
+            variable=self.crc_test_var,
+            command=self._crc_switch_changed,
+        ).pack(anchor="w")
+        ttk.Label(
+            crc_bar, textvariable=self.crc_test_feedback, wraplength=520
+        ).pack(anchor="w", padx=(22, 0))
         self.login_view = LoginView(root, self._connect)
+
+    def _crc_switch_changed(self):
+        self.crc_test_feedback.set(
+            "Next outgoing message will have an invalid CRC."
+            if self.crc_test_var.get()
+            else (
+                "Waiting for the server to reject the CRC test message."
+                if self.crc_test_requests
+                else ""
+            )
+        )
+
+    def _send_message(self, message):
+        corrupt = self.crc_test_var.get()
+        self.connection.send(message, corrupt=corrupt)
+        if corrupt:
+            self.crc_test_var.set(False)
+            request = message.get("type")
+            code = message.get("code")
+            self.crc_test_requests.append({"request": request, "code": code})
+            self.crc_test_feedback.set(
+                f"Sent {request or 'message'} with invalid CRC; waiting for server."
+            )
+            status = "Sent with invalid CRC; waiting for the server's rejection."
+            if request == "ADMIN_LOGIN" and self.login_view is not None:
+                self.login_view.set_status(status)
+            elif request in ("LIST_QUIZZES", "CREATE_ROOM"):
+                if self.dashboard is not None:
+                    self.dashboard.set_status(status)
+            elif request == "SAVE_QUIZ" and self.editor is not None:
+                self.editor.set_status(status)
+            elif code in self.rooms:
+                self.rooms[code]["status"] = status
+                self.rooms[code]["status_error"] = False
+                self._refresh_room(code)
 
     def _connect(self, host, password):
         self.password = password
@@ -54,7 +103,7 @@ class AdminApp:
         self.login_view.set_busy(True)
         self.login_view.set_status("Connected. Signing in…")
         try:
-            self.connection.send({"type": "ADMIN_LOGIN", "password": self.password})
+            self._send_message({"type": "ADMIN_LOGIN", "password": self.password})
         except (ConnectionError, OSError) as error:
             self._connection_failed(str(error))
 
@@ -137,6 +186,9 @@ class AdminApp:
 
     def _handle_error(self, message):
         request = message.get("request")
+        if message.get("reason") == "bad_crc" and request is None:
+            self._crc_test_rejected()
+            return
         if request == "ADMIN_LOGIN" and not self.logged_in:
             self.login_view.show_retry()
             reason = message.get("reason")
@@ -167,6 +219,52 @@ class AdminApp:
             )
         elif failed_request == "SAVE_QUIZ":
             self._show_save_error(reason)
+
+    def _crc_test_rejected(self):
+        sent = self.crc_test_requests.pop(0) if self.crc_test_requests else None
+        request = sent.get("request") if sent else None
+        self.crc_test_feedback.set("Server rejected the test message: invalid CRC.")
+
+        if request == "ADMIN_LOGIN" and not self.logged_in:
+            self.login_view.show_retry()
+            self.login_view.set_status(
+                "The server rejected the test message because its CRC was invalid.",
+                error=True,
+            )
+            return
+
+        if request in ("LIST_QUIZZES", "CREATE_ROOM", "SAVE_QUIZ"):
+            if self.pending_request == request:
+                self.pending_request = None
+            if self.dashboard is not None:
+                self.dashboard.set_busy(False)
+                self.dashboard.set_status(
+                    "The server rejected this message because its CRC was invalid.",
+                    error=True,
+                )
+            if request == "SAVE_QUIZ" and self.editor is not None:
+                self.editor.set_saving(False)
+                self.editor.set_status(
+                    "The server rejected this save because its CRC was invalid.",
+                    error=True,
+                )
+            if request == "CREATE_ROOM":
+                self.pending_create_quiz = None
+            return
+
+        if request in ("START_QUIZ", "END_QUIZ", "KICK"):
+            action = self.room_actions.pop(request, None)
+            if action is not None:
+                room = self.rooms.get(action["code"])
+                if room is not None:
+                    room["pending"].discard(request)
+                    if request == "START_QUIZ" and room["state"] == "starting":
+                        room["state"] = "lobby"
+                        if self.active_room_code == room["code"]:
+                            self.active_room_code = None
+                    room["status"] = "Server rejected this action: invalid CRC."
+                    room["status_error"] = True
+                    self._refresh_room(room["code"])
 
     def _show_save_error(self, reason):
         messages = {
@@ -210,7 +308,7 @@ class AdminApp:
         self.dashboard.set_busy(True)
         self.dashboard.set_status("Loading quizzes…")
         try:
-            self.connection.send({"type": "LIST_QUIZZES"})
+            self._send_message({"type": "LIST_QUIZZES"})
         except (ConnectionError, OSError) as error:
             self._connection_failed(str(error))
 
@@ -224,7 +322,7 @@ class AdminApp:
         self.dashboard.clear_join_code()
         self.dashboard.set_status("Creating room…")
         try:
-            self.connection.send({"type": "CREATE_ROOM", "quiz": quiz_id})
+            self._send_message({"type": "CREATE_ROOM", "quiz": quiz_id})
         except (ConnectionError, OSError) as error:
             self._connection_failed(str(error))
 
@@ -236,7 +334,11 @@ class AdminApp:
             self.editor.lift()
             return
         self.editor = QuizEditor(
-            self.root, on_save=self._save_quiz, on_close=self._editor_closed
+            self.root,
+            on_save=self._save_quiz,
+            on_close=self._editor_closed,
+            crc_test_var=self.crc_test_var,
+            on_crc_switch_changed=self._crc_switch_changed,
         )
 
     def _editor_closed(self):
@@ -252,7 +354,7 @@ class AdminApp:
         self.editor.set_saving(True)
         self.editor.set_status("Saving quiz…")
         try:
-            self.connection.send({"type": "SAVE_QUIZ", "quiz": quiz})
+            self._send_message({"type": "SAVE_QUIZ", "quiz": quiz})
         except (ConnectionError, OSError) as error:
             self._connection_failed(str(error))
 
@@ -320,7 +422,7 @@ class AdminApp:
         room["pending"].add(request)
         self._refresh_room(code)
         try:
-            self.connection.send(payload)
+            self._send_message(payload)
         except (ConnectionError, OSError) as error:
             self._connection_failed(str(error))
 
@@ -465,6 +567,11 @@ class AdminApp:
 
     def _connection_failed(self, detail):
         self.connected = False
+        if self.crc_test_requests:
+            self.crc_test_requests.clear()
+            self.crc_test_feedback.set(
+                "Connection ended before the CRC test result arrived."
+            )
         connection = self.connection
         self.connection = None
         if connection is not None:

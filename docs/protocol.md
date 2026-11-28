@@ -129,7 +129,7 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 - A right answer scores `round(1000 * (1 - (t / T) / 2))`, so 500 to 1,000. A wrong answer or no answer scores 0.
 - When a student disconnects in the lobby, they are removed. During a quiz they stay on the leaderboard with the points they have, and the game goes on without them. There is no rejoining.
 - When the admin disconnects, rooms still in the lobby are closed with `ROOM_CLOSED`. Rooms that already started play to the end.
-- A message with a bad CRC gets `ERROR bad_crc` and is otherwise ignored. A message the server cannot read gets `bad_message`, and an unknown type gets `unknown_type`.
+- A message with a bad CRC gets `ERROR bad_crc` with `request: null` and is otherwise ignored. A message the server cannot read gets `bad_message`, and an unknown type gets `unknown_type`.
 
 ## Admin room lifecycle
 
@@ -140,7 +140,6 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 
 ## Left for the clients
 
-- Admin window: login, quiz builder, quiz list, room creation, and lobby controls are implemented. Add the room code to `QUESTION` before supporting multiple simultaneous running quizzes in the admin window.
+- Admin window: login, quiz builder, quiz list, room creation, lobby controls, and the one-shot CRC test switch are implemented. Add the room code to `QUESTION` before supporting multiple simultaneous running quizzes in the admin window.
 - Student window: join with code and nickname, lobby, question with a 20-second countdown, result, leaderboard. Show `KICKED` and `ROOM_CLOSED` too.
-- The CRC test switch in a window, which is `send(..., corrupt=True)`.
 - A fake server that replays canned messages, if you want to test the windows without the real one.

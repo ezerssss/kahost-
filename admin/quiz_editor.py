@@ -5,7 +5,14 @@ from tkinter import ttk
 
 
 class QuizEditor:
-    def __init__(self, parent, on_save, on_close):
+    def __init__(
+        self,
+        parent,
+        on_save,
+        on_close,
+        crc_test_var=None,
+        on_crc_switch_changed=None,
+    ):
         self.on_save = on_save
         self.on_close = on_close
         self.questions = []
@@ -25,6 +32,13 @@ class QuizEditor:
         ttk.Label(frame, text="New quiz", font=("TkDefaultFont", 19, "bold")).pack(
             anchor="w"
         )
+        if crc_test_var is not None:
+            ttk.Checkbutton(
+                frame,
+                text="Corrupt next message (CRC test)",
+                variable=crc_test_var,
+                command=on_crc_switch_changed,
+            ).pack(anchor="w", pady=(8, 0))
 
         ttk.Label(frame, text="Quiz title").pack(anchor="w", pady=(18, 5))
         self.title_var = tk.StringVar()

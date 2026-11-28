@@ -43,7 +43,7 @@ class AdminConnection:
             self._worker = threading.Thread(target=self._receive_messages, daemon=True)
             self._worker.start()
 
-    def send(self, message):
+    def send(self, message, corrupt=False):
         """Send a protocol message, raising if the connection is unavailable."""
         with self._send_lock:
             with self._state_lock:
@@ -52,7 +52,7 @@ class AdminConnection:
                     raise ConnectionError("Not connected to the server")
 
             try:
-                send(sock, message)
+                send(sock, message, corrupt=corrupt)
             except OSError as error:
                 self.messages.put(
                     {"type": "CONNECTION_ERROR", "message": str(error)}

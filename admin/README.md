@@ -20,6 +20,8 @@ Enter the server laptop's IP address or hostname and the admin password. The cli
 
 After signing in, the dashboard lists quizzes and their question counts. **New quiz** opens the builder, where a quiz needs a title and at least one question; each question has four options and one correct answer. Select a quiz to create a room, then share its join code with students. Open a room to see its lobby, kick a student, start the quiz, or end it.
 
+To demonstrate CRC validation, select **Corrupt next message (CRC test)** before an action that sends a message. The next message is sent with an invalid CRC, then the checkbox clears. The server rejects it with `bad_crc`; the admin window reports that result and restores the affected action controls.
+
 ## Code layout
 
 - `app.py` creates the Tkinter application and coordinates login, quiz, and room messages.
