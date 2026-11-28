@@ -5,8 +5,11 @@ from tkinter import ttk
 
 
 class DashboardView:
-    def __init__(self, parent, on_refresh, on_new_quiz, on_create_room):
+    def __init__(
+        self, parent, on_refresh, on_new_quiz, on_create_room, on_open_room
+    ):
         self.on_create_room = on_create_room
+        self.on_open_room = on_open_room
         self.frame = ttk.Frame(parent, padding=(42, 32, 42, 28))
         self.frame.pack(fill="both", expand=True)
         self._busy = True
@@ -71,9 +74,30 @@ class DashboardView:
             self.frame, textvariable=self.status_var, wraplength=360
         )
         self.status_label.pack(anchor="w", pady=(4, 0))
-        ttk.Label(
-            self.frame, text="Quiz editor and room controls are coming next."
-        ).pack(anchor="w", pady=(10, 0))
+
+        room_toolbar = ttk.Frame(self.frame)
+        room_toolbar.pack(fill="x", pady=(15, 6))
+        ttk.Label(room_toolbar, text="Open rooms").pack(side="left")
+        self.open_room_button = ttk.Button(
+            room_toolbar, text="Open room", command=self._open_selected_room
+        )
+        self.open_room_button.pack(side="right")
+        self.room_tree = ttk.Treeview(
+            self.frame,
+            columns=("code", "quiz", "state"),
+            show="headings",
+            selectmode="browse",
+            height=4,
+        )
+        self.room_tree.heading("code", text="Code")
+        self.room_tree.heading("quiz", text="Quiz")
+        self.room_tree.heading("state", text="State")
+        self.room_tree.column("code", width=70, anchor="center", stretch=False)
+        self.room_tree.column("quiz", width=220, anchor="w")
+        self.room_tree.column("state", width=90, anchor="center", stretch=False)
+        self.room_tree.bind("<<TreeviewSelect>>", self._selection_changed)
+        self.room_tree.bind("<Double-1>", lambda _event: self._open_selected_room())
+        self.room_tree.pack(fill="x")
         self._update_controls()
 
     def _create_selected_room(self):
@@ -98,6 +122,10 @@ class DashboardView:
         can_create = enabled and bool(self.quiz_tree.selection())
         self.create_room_button.configure(
             state=tk.NORMAL if can_create else tk.DISABLED
+        )
+        can_open = self._available and bool(self.room_tree.selection())
+        self.open_room_button.configure(
+            state=tk.NORMAL if can_open else tk.DISABLED
         )
 
     def set_busy(self, busy):
@@ -132,6 +160,32 @@ class DashboardView:
 
     def show_join_code(self, code):
         self.join_code_var.set(f"Join code: {code}")
+
+    def set_rooms(self, rooms):
+        selected = self.room_tree.selection()
+        selected_code = selected[0] if selected else None
+        for item in self.room_tree.get_children():
+            self.room_tree.delete(item)
+        for room in rooms:
+            code = room["code"]
+            self.room_tree.insert(
+                "",
+                "end",
+                iid=code,
+                values=(
+                    code,
+                    room.get("title", "Quiz"),
+                    room.get("state", "lobby"),
+                ),
+            )
+        if selected_code in {room["code"] for room in rooms}:
+            self.room_tree.selection_set(selected_code)
+        self._update_controls()
+
+    def _open_selected_room(self):
+        selection = self.room_tree.selection()
+        if selection:
+            self.on_open_room(selection[0])
 
     def set_status(self, message, error=False):
         self.status_var.set(message)

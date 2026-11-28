@@ -213,6 +213,7 @@ class QuizEditor:
             )
             self.save_button.configure(state=tk.DISABLED)
 
+    def close(self, force=False):
         if self.saving and not force:
             self.set_status("Wait for the save to finish before closing.")
             return

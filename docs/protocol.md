@@ -133,7 +133,7 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 
 ## Left for the clients
 
-- Admin window: login, quiz builder, quiz list, creating rooms, the lobby view with kick, start and end. It can run several rooms at once, so it has to keep messages apart by their `code`.
+- Admin window: login, quiz builder, quiz list, room creation, and lobby controls are implemented. `QUESTION` currently has no `code`, so the admin client allows only one running quiz at a time to route question updates reliably. Add the room code to `QUESTION` before supporting multiple simultaneous running quizzes in the admin window.
 - Student window: join with code and nickname, lobby, question with a 20-second countdown, result, leaderboard. Show `KICKED` and `ROOM_CLOSED` too.
 - The CRC test switch in a window, which is `send(..., corrupt=True)`.
 - A fake server that replays canned messages, if you want to test the windows without the real one.
