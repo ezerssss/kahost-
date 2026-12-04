@@ -1,5 +1,6 @@
 # Kahost student window
 # Task 1: join a room with its code and a nickname
+# Task 2: wait in the lobby until the admin starts
 # Run from the project root:  python -m student.app
 
 # Do this step: import what we need
@@ -25,7 +26,7 @@ messages = queue.Queue()
 # without needing the "global" keyword. None means "not connected yet".
 connection = {"sock": None}
 
-# We remember what the student typed, so we can show it after joining.
+# We remember what the student typed, so the lobby can show it.
 info = {"code": "", "name": ""}
 
 # Do this step: say what each error from the server means for a student
@@ -41,41 +42,174 @@ error_text = {
 }
 
 # Do this step: build the window
-# Each label is a piece of text, each Entry is a box to type in, and
-# ".grid(row, column)" places it in a table-like layout.
+# The window has several "screens". Each screen is a Frame, which is a box that
+# holds widgets. Only one screen is shown at a time. To change screens we hide
+# the old Frame (pack_forget) and show the new one (pack).
 root = tk.Tk()
 root.title("Kahost - Student")
-root.geometry("340x260")
+root.geometry("400x500")
 
-title_label = tk.Label(root, text="Join a quiz", font=("Arial", 18, "bold"))
-title_label.grid(row=0, column=0, columnspan=2, pady=12)
+# ---------- Screen 1: join screen (task 1) ----------
+# The join screen has a plain purple background with a white card in the middle.
+# The card holds the three labels, the three boxes, and the Join button.
+purple = "#6a1b9a"
+join_frame = tk.Frame(root, bg=purple)
+
+# A white box (the card). place() with relx/rely=0.5 and anchor="center"
+# puts it in the exact middle of the purple area, even if the window is resized.
+card = tk.Frame(join_frame, bg="white", padx=24, pady=24)
+card.place(relx=0.5, rely=0.5, anchor="center")
 
 # Box 1: the server's address (the IP of the laptop running server.py)
-host_label = tk.Label(root, text="Server address")
-host_label.grid(row=1, column=0, padx=10, pady=4, sticky="e")
-host_box = tk.Entry(root, width=20)
+# Each label sits above its box. fill="x" stretches the box to the card's width.
+host_label = tk.Label(card, text="Server address", bg="white", font=("Arial", 10, "bold"))
+host_label.pack(pady=(0, 4))
+host_box = tk.Entry(card, width=26, justify="center", font=("Arial", 12), relief="flat", highlightthickness=1, highlightbackground="#aaaaaa", highlightcolor=purple)
 host_box.insert(0, "localhost")  # a default, so testing on one laptop is quick
-host_box.grid(row=1, column=1, pady=4)
+host_box.pack(fill="x", ipady=6, pady=(0, 12))
 
 # Box 2: the join code the admin gets when they create a room
-code_label = tk.Label(root, text="Room code")
-code_label.grid(row=2, column=0, padx=10, pady=4, sticky="e")
-code_box = tk.Entry(root, width=20)
-code_box.grid(row=2, column=1, pady=4)
+code_label = tk.Label(card, text="Room code", bg="white", font=("Arial", 10, "bold"))
+code_label.pack(pady=(0, 4))
+code_box = tk.Entry(card, width=26, justify="center", font=("Arial", 12), relief="flat", highlightthickness=1, highlightbackground="#aaaaaa", highlightcolor=purple)
+code_box.pack(fill="x", ipady=6, pady=(0, 12))
 
 # Box 3: the name other students will see
-name_label = tk.Label(root, text="Nickname")
-name_label.grid(row=3, column=0, padx=10, pady=4, sticky="e")
-name_box = tk.Entry(root, width=20)
-name_box.grid(row=3, column=1, pady=4)
+name_label = tk.Label(card, text="Nickname", bg="white", font=("Arial", 10, "bold"))
+name_label.pack(pady=(0, 4))
+name_box = tk.Entry(card, width=26, justify="center", font=("Arial", 12), relief="flat", highlightthickness=1, highlightbackground="#aaaaaa", highlightcolor=purple)
+name_box.pack(fill="x", ipady=6, pady=(0, 16))
 
-# The Join button. We attach what it does later, once that function exists.
-join_button = tk.Button(root, text="Join")
-join_button.grid(row=4, column=0, columnspan=2, pady=10)
+# The Join button. It is black with white text and stretches across the card.
+# We attach what it does later, once that function exists.
+join_button = tk.Button(
+    card,
+    text="Join",
+    bg="black",
+    fg="white",
+    activebackground="#333333",
+    activeforeground="white",
+    disabledforeground="gray",
+    font=("Arial", 12, "bold"),
+    relief="flat",
+    pady=8,
+)
+join_button.pack(fill="x")
 
 # A line of text under the button that tells the student what is happening
-status_label = tk.Label(root, text="", wraplength=300, fg="red")
-status_label.grid(row=5, column=0, columnspan=2, padx=10)
+status_label = tk.Label(card, text="", bg="white", wraplength=260, fg="red")
+status_label.pack(pady=(10, 0))
+
+# Do this step: gray placeholder text inside the empty boxes
+# Tkinter has no built-in placeholder, so we fake it. When a box is empty we
+# type a hint into it in gray. When the student clicks the box, the hint
+# disappears and the text turns black. If they click away and left it empty,
+# the hint comes back. A gray box means "this is only a hint, not real text".
+hints = {
+    host_box: "Enter server address",
+    code_box: "Enter room code",
+    name_box: "Enter nickname",
+}
+
+
+# Runs when the student clicks into a box: remove the hint if it is showing
+def focus_in(event):
+    box = event.widget
+    if box.cget("fg") == "gray":
+        box.delete(0, "end")
+        box.config(fg="black")
+
+
+# Runs when the student clicks out of a box: bring the hint back if it is empty
+def focus_out(event):
+    box = event.widget
+    if box.get() == "":
+        box.insert(0, hints[box])
+        box.config(fg="gray")
+
+
+# Gives back what the student really typed (nothing, if only the hint is showing)
+def read_box(box):
+    if box.cget("fg") == "gray":
+        return ""
+    return box.get().strip()
+
+
+# Set up all three boxes: start with the hint in the empty ones, and watch for clicks
+for box in hints:
+    box.bind("<FocusIn>", focus_in)
+    box.bind("<FocusOut>", focus_out)
+    if box.get() == "":
+        box.insert(0, hints[box])
+        box.config(fg="gray")
+
+# ---------- Screen 2: lobby screen (task 2) ----------
+# The lobby uses the same purple background as the join screen.
+lobby_frame = tk.Frame(root, bg=purple)
+
+# The room code on one line, in white on the purple background.
+# "Room code:" is normal text and the code itself is bold, so they are two labels
+# placed side by side inside one Frame.
+code_row = tk.Frame(lobby_frame, bg=purple)
+code_row.pack(pady=(30, 14))
+
+lobby_code_caption = tk.Label(code_row, text="Room code:", bg=purple, fg="white", font=("Arial", 26))
+lobby_code_caption.pack(side="left")
+
+# The code itself (filled in once the server says OK)
+lobby_code_label = tk.Label(code_row, text="", bg=purple, fg="white", font=("Arial", 26, "bold"))
+lobby_code_label.pack(side="left", padx=(6, 0))
+
+# Shows how many students are in the room, e.g. "Players (3)"
+lobby_count_label = tk.Label(
+    lobby_frame, text="Players", bg=purple, fg="white", font=("Arial", 11, "bold")
+)
+lobby_count_label.pack()
+
+# The white box that holds the list of players.
+# A Canvas is a drawing area that can scroll. We put a Frame inside it, and
+# each player gets their own small box inside that Frame. This is how we get
+# a scrollable list of boxes, because a plain Listbox cannot hold boxes.
+list_height = 190  # how tall the white list area is, in pixels
+list_card = tk.Frame(lobby_frame, bg="white", padx=8, pady=8)
+list_card.pack(pady=4)
+list_card.columnconfigure(0, weight=1)
+
+players_canvas = tk.Canvas(list_card, width=250, height=list_height, bg="white", highlightthickness=0)
+players_canvas.grid(row=0, column=0, sticky="nsew")
+
+# The scroll bar. It is only shown when there are too many players to fit.
+players_scrollbar = tk.Scrollbar(list_card, orient="vertical", command=players_canvas.yview)
+players_scrollbar.grid(row=0, column=1, sticky="ns")
+players_scrollbar.grid_remove()  # hidden for now (grid_remove hides it but remembers its place)
+players_canvas.config(yscrollcommand=players_scrollbar.set)
+
+# The Frame inside the canvas. Every player's box goes in here.
+players_inner = tk.Frame(players_canvas, bg="white")
+inner_id = players_canvas.create_window((0, 0), window=players_inner, anchor="nw")
+
+# Whenever the inner Frame changes size, tell the canvas how far it can scroll
+players_inner.bind(
+    "<Configure>", lambda event: players_canvas.config(scrollregion=players_canvas.bbox("all"))
+)
+# Whenever the canvas changes width, stretch the inner Frame to match it
+players_canvas.bind("<Configure>", lambda event: players_canvas.itemconfigure(inner_id, width=event.width))
+# Let the mouse wheel scroll the list (this has no effect if everything already fits)
+root.bind("<MouseWheel>", lambda event: players_canvas.yview_scroll(int(-event.delta / 120), "units"))
+
+lobby_wait_label = tk.Label(
+    lobby_frame, text="Waiting for the admin to start the quiz...", bg=purple, fg="white"
+)
+lobby_wait_label.pack(pady=10)
+
+# ---------- Screen 3: question screen (placeholder until task 3) ----------
+question_frame = tk.Frame(root)
+
+question_label = tk.Label(question_frame, text="", wraplength=340, font=("Arial", 13))
+question_label.pack(pady=40)
+
+# Start on the join screen
+join_frame.pack(fill="both", expand=True)
 
 
 # Do this step: the network thread
@@ -108,12 +242,13 @@ def read_from_server(sock):
 
 # Do this step: what happens when the student clicks Join
 def join_clicked():
-    # Read the three boxes. strip() removes spaces at the start and end.
-    # We strip the code ourselves because the server would not, and a code
-    # with a space in it would never match any room.
-    host = host_box.get().strip()
-    code = code_box.get().strip()
-    name = name_box.get().strip()
+    # Read the three boxes. read_box() removes spaces at the start and end,
+    # and gives "" if only the gray hint is showing. We strip the code ourselves
+    # because the server would not, and a code with a space in it would never
+    # match any room.
+    host = read_box(host_box)
+    code = read_box(code_box)
+    name = read_box(name_box)
 
     # Stop early if something is empty
     if host == "" or code == "" or name == "":
@@ -136,7 +271,7 @@ def join_clicked():
         # Start the background thread that listens to the server
         threading.Thread(target=read_from_server, args=(sock,), daemon=True).start()
 
-    # Remember what we asked for, so we can show it once the server says OK
+    # Remember what we asked for, so the lobby can show it once the server says OK
     info["code"] = code
     info["name"] = name
 
@@ -160,11 +295,15 @@ def check_queue():
         message = messages.get()
         kind = message.get("type")
 
-        # The server accepted our JOIN
+        # The server accepted our JOIN, so switch from the join screen to the lobby.
+        # The player list is empty for a moment, until LOBBY_UPDATE arrives.
         if kind == "OK" and message.get("request") == "JOIN":
-            status_label.config(
-                text=f"Joined room {info['code']} as {info['name']}.", fg="green"
-            )
+            join_frame.pack_forget()
+            lobby_frame.pack(fill="both", expand=True)
+            lobby_code_label.config(text=info["code"])
+            lobby_count_label.config(text="Players")
+            for child in players_inner.winfo_children():
+                child.destroy()
 
         # The server refused our JOIN, so show why and let the student try again
         elif kind == "ERROR" and message.get("request") == "JOIN":
@@ -172,13 +311,59 @@ def check_queue():
             status_label.config(text=error_text.get(reason, reason), fg="red")
             join_button.config(state="normal")
 
-        # The connection to the server was lost
+        # The server sent the list of students in the room. It sends a new one
+        # every time someone joins, leaves, or is kicked, so we redraw the list.
+        elif kind == "LOBBY_UPDATE":
+            lobby_count_label.config(text=f"Players ({len(message['players'])})")
+
+            # Throw away the old player boxes, then make a fresh one for each player
+            for child in players_inner.winfo_children():
+                child.destroy()
+
+            for name in message["players"]:
+                # Each player gets a white box with a thin gray outline
+                player_box = tk.Frame(
+                    players_inner, bg="white", highlightbackground="#aaaaaa", highlightthickness=1
+                )
+                player_box.pack(fill="x", padx=4, pady=3)
+
+                # Add "(you)" after the student's own name
+                shown_name = name
+                if name == info["name"]:
+                    shown_name = name + "  (you)"
+
+                player_label = tk.Label(
+                    player_box, text=shown_name, bg="white", fg="black",
+                    font=("Arial", 11), anchor="w", padx=10, pady=6
+                )
+                player_label.pack(fill="x")
+
+            # Show the scroll bar only if the player boxes are taller than the white area.
+            # update_idletasks() makes Tkinter work out the new sizes first.
+            root.update_idletasks()
+            if players_inner.winfo_reqheight() > list_height:
+                players_scrollbar.grid()
+            else:
+                players_scrollbar.grid_remove()
+
+        # The first question arrived, so the quiz has started and we leave the lobby.
+        # Until this message comes, we simply stay in the lobby.
+        # This is only a placeholder. Task 3 will build the real question screen.
+        elif kind == "QUESTION":
+            lobby_frame.pack_forget()
+            question_frame.pack(fill="both", expand=True)
+            question_label.config(
+                text=f"Question {message['number']} of {message['total']}\n\n{message['text']}"
+            )
+
+        # The connection to the server was lost, so go back to the join screen
         elif kind == "CONNECTION_CLOSED":
             connection["sock"] = None
+            lobby_frame.pack_forget()
+            question_frame.pack_forget()
+            join_frame.pack(fill="both", expand=True)
             status_label.config(text="Lost the connection to the server.", fg="red")
             join_button.config(state="normal")
-
-        # LOBBY_UPDATE arrives right after OK. Task 2 will handle it.
 
     # Ask the window to run this function again in 100 ms
     root.after(100, check_queue)
