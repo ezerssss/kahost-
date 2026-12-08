@@ -1,17 +1,22 @@
 # Kahost student window
 # Task 1: join a room with its code and a nickname
 # Task 2: wait in the lobby until the admin starts
+# Task 3: answer each question before its timer runs out
+# Task 4: see the result and the current score when the question ends
+# Task 5: see the final leaderboard (top three) and the scoreboard (everyone)
 # Run from the project root:  python -m student.app
 
 # Do this step: import what we need
 # queue   = a safe mailbox for passing messages between two threads
 # socket  = lets us connect to the server over TCP
 # threading = lets us run code in the background
+# time    = gives us a stopwatch for the countdown timer
 # tkinter = the library that draws the window
 # protocol = the team's shared file that adds and checks the CRC for us
 import queue
 import socket
 import threading
+import time
 import tkinter as tk
 
 from protocol import PORT, decode, receive, send
@@ -29,6 +34,24 @@ connection = {"sock": None}
 # We remember what the student typed, so the lobby can show it.
 info = {"code": "", "name": ""}
 
+# Everything about the quiz that is running right now:
+#   seconds        = how long the current question lasts
+#   ends_at        = the moment our countdown reaches zero (None when no countdown is running)
+#   can_answer     = True while the student is still allowed to click an answer
+#   choice         = which tile (0 to 3) the student clicked, or None if they have not
+#   score          = the student's total score so far
+#   popup_at       = the moment to show the score pop-up (None when nothing is planned)
+#   popup_close_at = the moment to close the score pop-up
+quiz = {
+    "seconds": 20,
+    "ends_at": None,
+    "can_answer": False,
+    "choice": None,
+    "score": 0,
+    "popup_at": None,
+    "popup_close_at": None,
+}
+
 # Do this step: say what each error from the server means for a student
 # The server sends short reasons like "no_room". This table turns each one
 # into a sentence a student can understand.
@@ -39,6 +62,10 @@ error_text = {
     "bad_name": "Please type a nickname.",
     "already_in_room": "You are already in a room.",
     "bad_message": "The server could not read that message.",
+    "no_question": "Too late! That question already ended.",
+    "already_answered": "You already answered this question.",
+    "bad_choice": "That is not a valid answer.",
+    "not_in_room": "You are not in a room any more.",
 }
 
 # Do this step: build the window
@@ -153,11 +180,11 @@ lobby_frame = tk.Frame(root, bg=purple)
 code_row = tk.Frame(lobby_frame, bg=purple)
 code_row.pack(pady=(30, 14))
 
-lobby_code_caption = tk.Label(code_row, text="Room code:", bg=purple, fg="white", font=("Arial", 26))
+lobby_code_caption = tk.Label(code_row, text="Room code:", bg=purple, fg="white", font=("Arial", 16))
 lobby_code_caption.pack(side="left")
 
 # The code itself (filled in once the server says OK)
-lobby_code_label = tk.Label(code_row, text="", bg=purple, fg="white", font=("Arial", 26, "bold"))
+lobby_code_label = tk.Label(code_row, text="", bg=purple, fg="white", font=("Arial", 16, "bold"))
 lobby_code_label.pack(side="left", padx=(6, 0))
 
 # Shows how many students are in the room, e.g. "Players (3)"
@@ -195,18 +222,202 @@ players_inner.bind(
 # Whenever the canvas changes width, stretch the inner Frame to match it
 players_canvas.bind("<Configure>", lambda event: players_canvas.itemconfigure(inner_id, width=event.width))
 # Let the mouse wheel scroll the list (this has no effect if everything already fits)
-root.bind("<MouseWheel>", lambda event: players_canvas.yview_scroll(int(-event.delta / 120), "units"))
+root.bind(
+    "<MouseWheel>",
+    lambda event: (
+        players_canvas.yview_scroll(int(-event.delta / 120), "units"),
+        scores_canvas.yview_scroll(int(-event.delta / 120), "units"),
+    ),
+)
 
 lobby_wait_label = tk.Label(
     lobby_frame, text="Waiting for the admin to start the quiz...", bg=purple, fg="white"
 )
 lobby_wait_label.pack(pady=10)
 
-# ---------- Screen 3: question screen (placeholder until task 3) ----------
-question_frame = tk.Frame(root)
+# ---------- Screen 3: question screen (tasks 3 and 4) ----------
+# This screen follows the picture you shared: a question card on top, four colored
+# answer tiles, and a bar at the bottom. Here the bar is the countdown timer.
+page_bg = "#f3f3f3"
+navy = "#1f1b4d"
+question_frame = tk.Frame(root, bg=page_bg)
 
-question_label = tk.Label(question_frame, text="", wraplength=340, font=("Arial", 13))
-question_label.pack(pady=40)
+
+# A small helper that draws a box with rounded corners on a canvas.
+# Tkinter cannot draw rounded boxes by itself, so we draw 2 rectangles and
+# 4 circles that overlap. "tag" is a name we give the pieces, so that we can
+# change their color all at once later.
+def draw_rounded(canvas, x1, y1, x2, y2, r, color, tag):
+    canvas.create_rectangle(x1 + r, y1, x2 - r, y2, fill=color, outline=color, tags=tag)
+    canvas.create_rectangle(x1, y1 + r, x2, y2 - r, fill=color, outline=color, tags=tag)
+    for cx, cy in [(x1, y1), (x2 - 2 * r, y1), (x1, y2 - 2 * r), (x2 - 2 * r, y2 - 2 * r)]:
+        canvas.create_oval(cx, cy, cx + 2 * r, cy + 2 * r, fill=color, outline=color, tags=tag)
+
+
+# The score, on top of the question: the word "Score" and the number next to it
+score_row = tk.Frame(question_frame, bg=page_bg)
+score_row.pack(fill="x", padx=30, pady=(14, 4))
+
+score_caption = tk.Label(score_row, text="Score", bg=page_bg, fg="#7a7a8c", font=("Arial", 11, "bold"))
+score_caption.pack(side="left")
+
+score_value_label = tk.Label(score_row, text="0", bg=page_bg, fg=navy, font=("Arial", 18, "bold"))
+score_value_label.pack(side="left", padx=(8, 0))
+
+# The question card: a white rounded box with a light gray one just behind it (a shadow).
+# It shows the question number in small text and the question itself in big bold text.
+question_canvas = tk.Canvas(question_frame, width=680, height=130, bg=page_bg, highlightthickness=0)
+question_canvas.pack(pady=(0, 6))
+draw_rounded(question_canvas, 2, 5, 678, 128, 16, "#dedede", "shadow")
+draw_rounded(question_canvas, 0, 2, 676, 124, 16, "white", "card")
+question_number_text = question_canvas.create_text(
+    338, 24, text="", fill="#7a7a8c", font=("Arial", 11, "bold")
+)
+question_text = question_canvas.create_text(
+    338, 76, text="", width=620, justify="center", fill=navy, font=("Arial", 18, "bold")
+)
+
+# The four answer tiles. Each tile has 3 colors:
+#   tile_colors = the normal color, while the student is answering
+#   tile_bright = a brighter version, for the correct answer when the result is shown
+#   tile_faded  = a pale version, for the tiles that are not the correct answer
+tile_colors = ["#d01c38", "#1560bd", "#d99a00", "#2a8a14"]
+tile_bright = ["#ff3355", "#2f80ff", "#ffc21a", "#3ed01f"]
+tile_faded = ["#e8a9b3", "#a9c3e6", "#ecd9a3", "#b3d6a9"]
+
+tiles_frame = tk.Frame(question_frame, bg=page_bg)
+tiles_frame.pack()
+
+# Build the 4 tiles in a loop. Tile 0 is red with a triangle, 1 is blue with a
+# diamond, 2 is yellow with a circle, 3 is green with a square. They sit in a 2 x 2 grid.
+tiles = []
+for i in range(4):
+    tile = tk.Canvas(tiles_frame, width=332, height=92, bg=page_bg, highlightthickness=0, cursor="hand2")
+    tile.grid(row=i // 2, column=i % 2, padx=6, pady=5)
+    draw_rounded(tile, 0, 0, 332, 92, 12, tile_colors[i], "bg")
+
+    if i == 0:
+        tile.create_polygon(44, 26, 62, 62, 26, 62, fill="white", outline="")
+    elif i == 1:
+        tile.create_polygon(44, 24, 64, 46, 44, 68, 24, 46, fill="white", outline="")
+    elif i == 2:
+        tile.create_oval(26, 28, 62, 64, fill="white", outline="")
+    else:
+        tile.create_rectangle(27, 28, 61, 64, fill="white", outline="")
+
+    # The answer text (filled in when a question arrives).
+    # width=165 makes long answers wrap before they reach the check mark on the right.
+    tile.create_text(
+        88, 46, text="", anchor="w", width=165, fill="white", font=("Arial", 14, "bold"), tags="label"
+    )
+    tiles.append(tile)
+
+# A line of text under the tiles that tells the student what is happening
+answer_status_label = tk.Label(question_frame, text="", bg=page_bg, fg=navy, font=("Arial", 13, "bold"))
+answer_status_label.pack(pady=(6, 2))
+
+# The timer: a purple bar that shrinks as time runs out, with the seconds left on the right
+timer_width = 620
+timer_canvas = tk.Canvas(question_frame, width=680, height=30, bg=page_bg, highlightthickness=0)
+timer_canvas.pack(pady=(2, 10))
+timer_canvas.create_rectangle(0, 9, timer_width, 21, fill="#dcdcdc", outline="")  # the empty track
+timer_fill = timer_canvas.create_rectangle(0, 9, timer_width, 21, fill=purple, outline="")
+timer_text = timer_canvas.create_text(676, 15, text="", anchor="e", fill=navy, font=("Arial", 16, "bold"))
+
+# The score pop-up. It is a white box that is placed on top of the question screen
+# for a moment, then taken away. It is not shown until we call place() on it.
+popup_frame = tk.Frame(
+    question_frame, bg="white", highlightbackground=navy, highlightthickness=3, padx=50, pady=20
+)
+
+popup_result_label = tk.Label(popup_frame, text="", bg="white", font=("Arial", 22, "bold"))
+popup_result_label.pack()
+
+popup_points_label = tk.Label(popup_frame, text="", bg="white", fg="#555555", font=("Arial", 14))
+popup_points_label.pack(pady=(2, 10))
+
+popup_score_caption = tk.Label(popup_frame, text="Score", bg="white", fg="#7a7a8c", font=("Arial", 11, "bold"))
+popup_score_caption.pack()
+
+popup_score_label = tk.Label(popup_frame, text="0", bg="white", fg=navy, font=("Arial", 36, "bold"))
+popup_score_label.pack()
+
+# ---------- Screen 4: leaderboard (task 5) ----------
+# Shows the top three players on a podium: 1st in the middle, 2nd on the left,
+# 3rd on the right. The podium is drawn when the server sends LEADERBOARD.
+leaderboard_frame = tk.Frame(root, bg=purple)
+
+# A white bar across the top with the title
+leaderboard_header = tk.Label(
+    leaderboard_frame, text="Top scorers!", bg="white", fg="#333333",
+    font=("Arial", 26, "bold italic"), pady=8
+)
+leaderboard_header.pack(fill="x")
+
+# The drawing area for the podium. podium_bottom is the line all three blocks stand on.
+podium_bottom = 360
+leaderboard_canvas = tk.Canvas(leaderboard_frame, width=720, height=450, bg=purple, highlightthickness=0)
+leaderboard_canvas.pack(fill="both", expand=True)
+
+# The "Results" button under the podium. It opens the scoreboard.
+# create_window() puts a button inside the canvas, at a spot we choose.
+results_button = tk.Button(
+    leaderboard_canvas, text="Results", bg="#3b9ae1", fg="white",
+    activebackground="#2f84c4", activeforeground="white",
+    font=("Arial", 12, "bold"), relief="flat", padx=20, pady=6
+)
+leaderboard_canvas.create_window(360, 410, window=results_button)
+
+# The button in the upper-right corner that goes back to the join screen
+leaderboard_back_button = tk.Button(
+    leaderboard_frame, text="Join a room", bg="#3b9ae1", fg="white",
+    activebackground="#2f84c4", activeforeground="white",
+    font=("Arial", 11, "bold"), relief="flat", padx=12, pady=4
+)
+leaderboard_back_button.place(relx=1.0, x=-14, y=70, anchor="ne")
+
+# ---------- Screen 5: scoreboard (task 5) ----------
+# Shows everyone, from the highest score to the lowest, on a blue background.
+blue = "#2547c9"
+navy_row = "#0b1f6b"
+scoreboard_frame = tk.Frame(root, bg=blue)
+
+# A white box with the title
+scoreboard_title_box = tk.Frame(scoreboard_frame, bg="white", padx=50, pady=10)
+scoreboard_title_box.pack(pady=(20, 16))
+scoreboard_title_label = tk.Label(
+    scoreboard_title_box, text="Scoreboard", bg="white", fg="#222222", font=("Arial", 22, "bold")
+)
+scoreboard_title_label.pack()
+
+# The list of players. Like the lobby, it is a scrollable canvas with a Frame inside,
+# and the scroll bar only appears when there are too many players to fit.
+scores_height = 390
+scores_area = tk.Frame(scoreboard_frame, bg=blue)
+scores_area.pack()
+
+scores_canvas = tk.Canvas(scores_area, width=600, height=scores_height, bg=blue, highlightthickness=0)
+scores_canvas.grid(row=0, column=0)
+
+scores_scrollbar = tk.Scrollbar(scores_area, orient="vertical", command=scores_canvas.yview)
+scores_scrollbar.grid(row=0, column=1, sticky="ns")
+scores_scrollbar.grid_remove()
+scores_canvas.config(yscrollcommand=scores_scrollbar.set)
+
+scores_inner = tk.Frame(scores_canvas, bg=blue)
+scores_inner_id = scores_canvas.create_window((0, 0), window=scores_inner, anchor="nw")
+scores_inner.bind(
+    "<Configure>", lambda event: scores_canvas.config(scrollregion=scores_canvas.bbox("all"))
+)
+scores_canvas.bind("<Configure>", lambda event: scores_canvas.itemconfigure(scores_inner_id, width=event.width))
+
+# The button in the upper-right corner that goes back to the join screen
+scoreboard_back_button = tk.Button(
+    scoreboard_frame, text="Join a room", bg="white", fg="#222222",
+    activebackground="#e6e6e6", activeforeground="#222222",
+    font=("Arial", 11, "bold"), relief="flat", padx=12, pady=4
+)
+scoreboard_back_button.place(relx=1.0, x=-14, y=14, anchor="ne")
 
 # Start on the join screen
 join_frame.pack(fill="both", expand=True)
@@ -287,6 +498,65 @@ def join_clicked():
 join_button.config(command=join_clicked)
 
 
+# Do this step: what happens when the student clicks an answer tile
+def answer_clicked(event):
+    # Ignore the click if we are not allowed to answer (time is up, or we already answered)
+    if not quiz["can_answer"]:
+        return
+
+    # Work out which tile was clicked (0 to 3), lock the answer, and send it.
+    # The server decides if it is right. We only tell it which tile we picked.
+    choice = tiles.index(event.widget)
+    quiz["can_answer"] = False
+    quiz["choice"] = choice
+    send(connection["sock"], {"type": "ANSWER", "choice": choice})
+
+    # Fade the tiles we did not pick, so the chosen one stands out
+    for i in range(4):
+        if i != choice:
+            tiles[i].itemconfig("bg", fill=tile_faded[i], outline=tile_faded[i])
+            tiles[i].itemconfig("label", fill="#777777")
+
+    answer_status_label.config(text="Answer locked in. Waiting for the results...", fg=navy)
+
+
+# Connect every tile to the function above
+for tile in tiles:
+    tile.bind("<Button-1>", answer_clicked)
+
+
+# Do this step: what the leaderboard and scoreboard buttons do
+# "Results" swaps the leaderboard for the scoreboard.
+def results_clicked():
+    leaderboard_frame.pack_forget()
+    scoreboard_frame.pack(fill="both", expand=True)
+
+
+# "Join a room" goes back to the join screen. The server keeps our connection open
+# after a quiz, so the student can join another room without reconnecting.
+def back_to_join_clicked():
+    leaderboard_frame.pack_forget()
+    scoreboard_frame.pack_forget()
+    root.geometry("400x500")
+    join_frame.pack(fill="both", expand=True)
+
+    # Clear the old room code and nickname (the gray hints come back), because a new
+    # room has a new code, and the student may want to use a different nickname
+    for box in (code_box, name_box):
+        box.delete(0, "end")
+        box.insert(0, hints[box])
+        box.config(fg="gray")
+
+    status_label.config(text="", fg="red")
+    join_button.config(state="normal")
+
+
+# Connect the buttons to the functions above
+results_button.config(command=results_clicked)
+leaderboard_back_button.config(command=back_to_join_clicked)
+scoreboard_back_button.config(command=back_to_join_clicked)
+
+
 # Do this step: check the mailbox every 100 ms and update the window
 # This is the window's own way of "listening" to the server, safely.
 def check_queue():
@@ -302,6 +572,8 @@ def check_queue():
             lobby_frame.pack(fill="both", expand=True)
             lobby_code_label.config(text=info["code"])
             lobby_count_label.config(text="Players")
+            quiz["score"] = 0
+            score_value_label.config(text="0")
             for child in players_inner.winfo_children():
                 child.destroy()
 
@@ -346,26 +618,240 @@ def check_queue():
             else:
                 players_scrollbar.grid_remove()
 
-        # The first question arrived, so the quiz has started and we leave the lobby.
-        # Until this message comes, we simply stay in the lobby.
-        # This is only a placeholder. Task 3 will build the real question screen.
+        # A question arrived. If this is the first one, the quiz has started and we
+        # leave the lobby. If it is a later one, we replace the old question.
+        # Until the first QUESTION comes, we simply stay in the lobby.
         elif kind == "QUESTION":
             lobby_frame.pack_forget()
+            popup_frame.place_forget()
+            root.geometry("720x540")
             question_frame.pack(fill="both", expand=True)
-            question_label.config(
-                text=f"Question {message['number']} of {message['total']}\n\n{message['text']}"
+
+            # Show the question number and the question
+            question_canvas.itemconfig(
+                question_number_text, text=f"Question {message['number']} of {message['total']}"
             )
+            question_canvas.itemconfig(question_text, text=message["text"])
+
+            # Put the 4 answers on the tiles, in their normal colors
+            for i in range(4):
+                tiles[i].delete("mark")
+                tiles[i].itemconfig("bg", fill=tile_colors[i], outline=tile_colors[i])
+                tiles[i].itemconfig("label", text=message["options"][i], fill="white")
+
+            answer_status_label.config(text="Pick an answer!", fg=navy)
+
+            # Start our countdown. The server keeps the real timer, ours is for show.
+            quiz["seconds"] = message["seconds"]
+            quiz["ends_at"] = time.monotonic() + message["seconds"]
+            quiz["can_answer"] = True
+            quiz["choice"] = None
+            quiz["popup_at"] = None
+            quiz["popup_close_at"] = None
+
+        # The server said our answer was not accepted (for example, we were too late)
+        elif kind == "ERROR" and message.get("request") == "ANSWER":
+            reason = message.get("reason")
+            answer_status_label.config(text=error_text.get(reason, reason), fg="#d01c38")
+            quiz["can_answer"] = False
+            quiz["choice"] = None  # the server did not count our answer
+
+        # The question ended. Show the result on the tiles and plan the score pop-up.
+        elif kind == "RESULT":
+            quiz["can_answer"] = False
+            quiz["ends_at"] = None
+            quiz["score"] = message["score"]
+            score_value_label.config(text=str(message["score"]))
+
+            # message["answer"] is the number of the correct tile
+            right_tile = message["answer"]
+            for i in range(4):
+                tiles[i].delete("mark")
+
+                if i == right_tile:
+                    # The correct tile gets brighter and a white check mark
+                    tiles[i].itemconfig("bg", fill=tile_bright[i], outline=tile_bright[i])
+                    tiles[i].itemconfig("label", fill="white")
+                    tiles[i].create_line(
+                        262, 48, 278, 64, 306, 28,
+                        fill="white", width=7, capstyle="round", joinstyle="round", tags="mark"
+                    )
+                else:
+                    # Every other tile fades out
+                    tiles[i].itemconfig("bg", fill=tile_faded[i], outline=tile_faded[i])
+                    tiles[i].itemconfig("label", fill="#777777")
+
+            # Choose the words to show, based on what happened
+            if message["correct"]:
+                headline = "Correct!"
+                color = "#26890c"
+            elif quiz["choice"] is None:
+                headline = "Time's up!"
+                color = "#d01c38"
+            else:
+                headline = "Wrong answer"
+                color = "#d01c38"
+
+            answer_status_label.config(text=f"{headline}  +{message['points']} points", fg=color)
+
+            # Fill in the pop-up now, but show it a moment later so the student can
+            # first look at the colored tiles. The server waits only 3 seconds before
+            # the next question, so the pop-up opens after 0.8 s and closes at 2.6 s.
+            popup_result_label.config(text=headline, fg=color)
+            popup_points_label.config(text=f"+{message['points']} points")
+            popup_score_label.config(text=str(message["score"]))
+            quiz["popup_at"] = time.monotonic() + 0.8
+            quiz["popup_close_at"] = time.monotonic() + 2.6
+
+        # The quiz is over. The server sent the final ranking (best score first).
+        # We draw the podium for the top three, and fill the scoreboard with everyone.
+        elif kind == "LEADERBOARD":
+            quiz["ends_at"] = None
+            quiz["can_answer"] = False
+            quiz["popup_at"] = None
+            quiz["popup_close_at"] = None
+            popup_frame.place_forget()
+
+            ranking = message["ranking"]
+
+            # Draw the podium. Place 0 (1st) goes in the middle, place 1 (2nd) on the
+            # left, place 2 (3rd) on the right. Each block is 170 wide, and 1st is tallest.
+            leaderboard_canvas.delete("podium")
+            column_x = [275, 85, 465]
+            block_heights = [205, 155, 105]
+            medal_colors = ["#f5b800", "#c4c4c4", "#f0993a"]
+
+            for place in range(min(3, len(ranking))):
+                player = ranking[place]
+                x = column_x[place]
+                middle = x + 85
+                top = podium_bottom - block_heights[place]
+
+                # Add "(you)" after the student's own name
+                shown_name = player["name"]
+                if shown_name == info["name"]:
+                    shown_name = shown_name + "  (you)"
+
+                # The dark box with the name, above the block
+                leaderboard_canvas.create_rectangle(
+                    x, top - 65, x + 170, top - 17, fill="#4a136c", outline="", tags="podium"
+                )
+                leaderboard_canvas.create_text(
+                    middle, top - 41, text=shown_name, width=155, fill="white",
+                    font=("Arial", 14, "bold"), tags="podium"
+                )
+
+                # The lighter block, with the points inside it
+                leaderboard_canvas.create_rectangle(
+                    x, top, x + 170, podium_bottom, fill="#8f54b3", outline="", tags="podium"
+                )
+                leaderboard_canvas.create_text(
+                    middle, top + 50, text=f"{player['score']} points", fill="white",
+                    font=("Arial", 17, "bold"), tags="podium"
+                )
+
+                # The medal: a small blue ribbon, a colored circle, and the place number
+                leaderboard_canvas.create_polygon(
+                    middle - 11, top - 27, middle + 11, top - 27, middle, top - 4,
+                    fill="#3b6fd6", outline="", tags="podium"
+                )
+                leaderboard_canvas.create_oval(
+                    middle - 17, top - 17, middle + 17, top + 17,
+                    fill=medal_colors[place], outline="white", width=2, tags="podium"
+                )
+                leaderboard_canvas.create_text(
+                    middle, top, text=str(place + 1), fill="white",
+                    font=("Arial", 14, "bold"), tags="podium"
+                )
+
+            # Fill the scoreboard: one row per player, from first place to last
+            for child in scores_inner.winfo_children():
+                child.destroy()
+
+            for place in range(len(ranking)):
+                player = ranking[place]
+
+                # The first row is white, all the others are dark blue
+                if place == 0:
+                    row_bg = "white"
+                    row_fg = "#222222"
+                else:
+                    row_bg = navy_row
+                    row_fg = "white"
+
+                shown_name = player["name"]
+                if shown_name == info["name"]:
+                    shown_name = shown_name + "  (you)"
+
+                row = tk.Frame(scores_inner, bg=row_bg)
+                row.pack(fill="x", pady=3)
+
+                name_label = tk.Label(row, text=shown_name, bg=row_bg, fg=row_fg, font=("Arial", 16), anchor="w")
+                name_label.pack(side="left", padx=20, pady=10)
+
+                score_label = tk.Label(row, text=str(player["score"]), bg=row_bg, fg=row_fg, font=("Arial", 16))
+                score_label.pack(side="right", padx=24)
+
+            # Show the scroll bar only if the rows are taller than the list area
+            root.update_idletasks()
+            if scores_inner.winfo_reqheight() > scores_height:
+                scores_scrollbar.grid()
+            else:
+                scores_scrollbar.grid_remove()
+            scores_canvas.yview_moveto(0)
+
+            # Swap the question screen for the leaderboard (the scoreboard waits for the button)
+            question_frame.pack_forget()
+            scoreboard_frame.pack_forget()
+            root.geometry("720x540")
+            leaderboard_frame.pack(fill="both", expand=True)
 
         # The connection to the server was lost, so go back to the join screen
         elif kind == "CONNECTION_CLOSED":
             connection["sock"] = None
+            quiz["ends_at"] = None
+            quiz["can_answer"] = False
+            quiz["popup_at"] = None
+            quiz["popup_close_at"] = None
+            popup_frame.place_forget()
             lobby_frame.pack_forget()
             question_frame.pack_forget()
+            leaderboard_frame.pack_forget()
+            scoreboard_frame.pack_forget()
+            root.geometry("400x500")
             join_frame.pack(fill="both", expand=True)
             status_label.config(text="Lost the connection to the server.", fg="red")
             join_button.config(state="normal")
 
-    # Ask the window to run this function again in 100 ms
+    # Update the countdown timer: the bar gets shorter and the number counts down
+    if quiz["ends_at"] is not None:
+        seconds_left = quiz["ends_at"] - time.monotonic()
+
+        # Time is up: stop the countdown and lock the tiles
+        if seconds_left <= 0:
+            seconds_left = 0
+            quiz["ends_at"] = None
+            if quiz["can_answer"]:
+                quiz["can_answer"] = False
+                answer_status_label.config(text="Time's up! Waiting for the results...", fg="#d01c38")
+
+        timer_canvas.coords(timer_fill, 0, 9, timer_width * seconds_left / quiz["seconds"], 21)
+        timer_canvas.itemconfig(timer_text, text=str(int(seconds_left + 0.99)))
+
+        # The bar turns red for the last 5 seconds
+        if seconds_left <= 5:
+            timer_canvas.itemconfig(timer_fill, fill="#d01c38")
+
+    # Open and close the score pop-up at the times we planned
+    if quiz["popup_at"] is not None and time.monotonic() >= quiz["popup_at"]:
+        popup_frame.place(relx=0.5, rely=0.5, anchor="center")
+        popup_frame.lift()
+        quiz["popup_at"] = None
+
+    if quiz["popup_close_at"] is not None and time.monotonic() >= quiz["popup_close_at"]:
+        popup_frame.place_forget()
+        quiz["popup_close_at"] = None
+
     root.after(100, check_queue)
 
 
