@@ -4,6 +4,7 @@
 # Task 3: answer each question before its timer runs out
 # Task 4: see the result and the current score when the question ends
 # Task 5: see the final leaderboard (top three) and the scoreboard (everyone)
+# Task 6: show a page when the student is kicked, or when the admin closes the room
 # Run from the project root:  python -m student.app
 
 # Do this step: import what we need
@@ -11,13 +12,14 @@
 # socket  = lets us connect to the server over TCP
 # threading = lets us run code in the background
 # time    = gives us a stopwatch for the countdown timer
-# tkinter = the library that draws the window
+# tkinter = the library that draws the window (tkfont measures how wide text is)
 # protocol = the team's shared file that adds and checks the CRC for us
 import queue
 import socket
 import threading
 import time
 import tkinter as tk
+from tkinter import font as tkfont
 
 from protocol import PORT, decode, receive, send
 
@@ -96,7 +98,7 @@ host_box.insert(0, "localhost")  # a default, so testing on one laptop is quick
 host_box.pack(fill="x", ipady=6, pady=(0, 12))
 
 # Box 2: the join code the admin gets when they create a room
-code_label = tk.Label(card, text="Room code", bg="white", font=("Arial", 10, "bold"))
+code_label = tk.Label(card, text="Room code", bg="white", font=("Arial", 25, "bold"))
 code_label.pack(pady=(0, 4))
 code_box = tk.Entry(card, width=26, justify="center", font=("Arial", 12), relief="flat", highlightthickness=1, highlightbackground="#aaaaaa", highlightcolor=purple)
 code_box.pack(fill="x", ipady=6, pady=(0, 12))
@@ -178,7 +180,7 @@ lobby_frame = tk.Frame(root, bg=purple)
 # "Room code:" is normal text and the code itself is bold, so they are two labels
 # placed side by side inside one Frame.
 code_row = tk.Frame(lobby_frame, bg=purple)
-code_row.pack(pady=(30, 14))
+code_row.pack(pady=(30, 10))
 
 lobby_code_caption = tk.Label(code_row, text="Room code:", bg=purple, fg="white", font=("Arial", 16))
 lobby_code_caption.pack(side="left")
@@ -186,6 +188,19 @@ lobby_code_caption.pack(side="left")
 # The code itself (filled in once the server says OK)
 lobby_code_label = tk.Label(code_row, text="", bg=purple, fg="white", font=("Arial", 16, "bold"))
 lobby_code_label.pack(side="left", padx=(6, 0))
+
+# The quiz title, in a box with no fill (the purple shows through) and a white outline.
+# A Frame can draw an outline with highlightthickness, and highlightbackground is its color.
+# The title text is filled in when the server sends LOBBY_UPDATE.
+lobby_quiz_box = tk.Frame(
+    lobby_frame, bg=purple, highlightbackground="white", highlightthickness=2, padx=18, pady=6
+)
+lobby_quiz_box.pack(pady=(0, 14))
+
+lobby_quiz_label = tk.Label(
+    lobby_quiz_box, text="", bg=purple, fg="white", font=("Arial", 13), wraplength=300, justify="center"
+)
+lobby_quiz_label.pack()
 
 # Shows how many students are in the room, e.g. "Players (3)"
 lobby_count_label = tk.Label(
@@ -366,7 +381,23 @@ results_button = tk.Button(
     activebackground="#2f84c4", activeforeground="white",
     font=("Arial", 12, "bold"), relief="flat", padx=20, pady=6
 )
-leaderboard_canvas.create_window(360, 410, window=results_button)
+results_window = leaderboard_canvas.create_window(360, 410, window=results_button)
+
+# Keep the podium and the Results button in the middle when the window gets wider.
+# Everything with the tag "center" is moved sideways by the same amount. We draw
+# everything as if the window were 720 wide, then slide it by "podium_shift".
+leaderboard_canvas.addtag_withtag("center", results_window)
+podium_shift = {"x": 0}
+
+
+# Runs every time the canvas changes size (for example, when the window is maximized)
+def recenter_podium(event):
+    new_shift = (event.width - 720) / 2
+    leaderboard_canvas.move("center", new_shift - podium_shift["x"], 0)
+    podium_shift["x"] = new_shift
+
+
+leaderboard_canvas.bind("<Configure>", recenter_podium)
 
 # The button in the upper-right corner that goes back to the join screen
 leaderboard_back_button = tk.Button(
@@ -418,6 +449,59 @@ scoreboard_back_button = tk.Button(
     font=("Arial", 11, "bold"), relief="flat", padx=12, pady=4
 )
 scoreboard_back_button.place(relx=1.0, x=-14, y=14, anchor="ne")
+
+# ---------- Screen 6: "kicked" page (task 6) ----------
+# Shown when the admin removes this student from the room.
+# It is a purple page with one line of text in the middle, and a button in the upper-right.
+kicked_frame = tk.Frame(root, bg=purple)
+
+# place(relx=0.5, rely=0.5, anchor="center") puts the text in the exact middle of the page
+kicked_label = tk.Label(
+    kicked_frame, text="You have been removed from the room", bg=purple, fg="white",
+    font=("Arial", 24, "bold")
+)
+kicked_label.place(relx=0.5, rely=0.5, anchor="center")
+
+kicked_back_button = tk.Button(
+    kicked_frame, text="Join a room", bg="#3b9ae1", fg="white",
+    activebackground="#2f84c4", activeforeground="white",
+    font=("Arial", 11, "bold"), relief="flat", padx=12, pady=4
+)
+kicked_back_button.place(relx=1.0, x=-14, y=14, anchor="ne")
+
+# ---------- Screen 7: "room closed" page (task 6) ----------
+# Shown when the admin closes the room before the quiz starts.
+closed_frame = tk.Frame(root, bg=purple)
+
+closed_label = tk.Label(
+    closed_frame, text="The admin has closed the room", bg=purple, fg="white",
+    font=("Arial", 24, "bold")
+)
+closed_label.place(relx=0.5, rely=0.5, anchor="center")
+
+closed_back_button = tk.Button(
+    closed_frame, text="Join a room", bg="#3b9ae1", fg="white",
+    activebackground="#2f84c4", activeforeground="white",
+    font=("Arial", 11, "bold"), relief="flat", padx=12, pady=4
+)
+closed_back_button.place(relx=1.0, x=-14, y=14, anchor="ne")
+
+
+# Keep the message on ONE line. We measure how wide the text is, and make the font
+# as big as possible (up to 28) while the text still fits inside the window, with
+# some space left on both sides. This runs whenever the page changes size.
+def fit_text(label, page_width):
+    size = 28
+    while size > 4:
+        text_width = tkfont.Font(family="Arial", size=size, weight="bold").measure(label.cget("text"))
+        if text_width <= page_width - 60:
+            break
+        size = size - 1
+    label.config(font=("Arial", size, "bold"))
+
+
+kicked_frame.bind("<Configure>", lambda event: fit_text(kicked_label, event.width))
+closed_frame.bind("<Configure>", lambda event: fit_text(closed_label, event.width))
 
 # Start on the join screen
 join_frame.pack(fill="both", expand=True)
@@ -537,6 +621,8 @@ def results_clicked():
 def back_to_join_clicked():
     leaderboard_frame.pack_forget()
     scoreboard_frame.pack_forget()
+    kicked_frame.pack_forget()
+    closed_frame.pack_forget()
     root.geometry("400x500")
     join_frame.pack(fill="both", expand=True)
 
@@ -555,6 +641,8 @@ def back_to_join_clicked():
 results_button.config(command=results_clicked)
 leaderboard_back_button.config(command=back_to_join_clicked)
 scoreboard_back_button.config(command=back_to_join_clicked)
+kicked_back_button.config(command=back_to_join_clicked)
+closed_back_button.config(command=back_to_join_clicked)
 
 
 # Do this step: check the mailbox every 100 ms and update the window
@@ -571,6 +659,7 @@ def check_queue():
             join_frame.pack_forget()
             lobby_frame.pack(fill="both", expand=True)
             lobby_code_label.config(text=info["code"])
+            lobby_quiz_label.config(text="")
             lobby_count_label.config(text="Players")
             quiz["score"] = 0
             score_value_label.config(text="0")
@@ -586,6 +675,7 @@ def check_queue():
         # The server sent the list of students in the room. It sends a new one
         # every time someone joins, leaves, or is kicked, so we redraw the list.
         elif kind == "LOBBY_UPDATE":
+            lobby_quiz_label.config(text=message["quiz"])
             lobby_count_label.config(text=f"Players ({len(message['players'])})")
 
             # Throw away the old player boxes, then make a fresh one for each player
@@ -721,9 +811,16 @@ def check_queue():
             block_heights = [205, 155, 105]
             medal_colors = ["#f5b800", "#c4c4c4", "#f0993a"]
 
-            for place in range(min(3, len(ranking))):
+            # With only 1 or 2 players some columns stay empty. We slide the columns
+            # that are used, so the podium is in the middle and not stuck to the left.
+            how_many = min(3, len(ranking))
+            used_left = min(column_x[:how_many])
+            used_right = max(column_x[:how_many]) + 170
+            group_offset = 360 - (used_left + used_right) / 2
+
+            for place in range(how_many):
                 player = ranking[place]
-                x = column_x[place]
+                x = column_x[place] + group_offset
                 middle = x + 85
                 top = podium_bottom - block_heights[place]
 
@@ -763,6 +860,11 @@ def check_queue():
                     middle, top, text=str(place + 1), fill="white",
                     font=("Arial", 14, "bold"), tags="podium"
                 )
+
+            # Slide the new podium to where the middle of the window is right now,
+            # and add it to the "center" group so it keeps following the middle
+            leaderboard_canvas.move("podium", podium_shift["x"], 0)
+            leaderboard_canvas.addtag_withtag("center", "podium")
 
             # Fill the scoreboard: one row per player, from first place to last
             for child in scores_inner.winfo_children():
@@ -806,6 +908,23 @@ def check_queue():
             root.geometry("720x540")
             leaderboard_frame.pack(fill="both", expand=True)
 
+        # The admin removed us (KICKED), or closed the room before the quiz started (ROOM_CLOSED).
+        # Both work the same way: stop everything that is running, then show the right page.
+        # The page stays until the student presses "Join a room".
+        elif kind == "KICKED" or kind == "ROOM_CLOSED":
+            quiz["ends_at"] = None
+            quiz["can_answer"] = False
+            quiz["popup_at"] = None
+            quiz["popup_close_at"] = None
+            popup_frame.place_forget()
+            lobby_frame.pack_forget()
+            question_frame.pack_forget()
+
+            if kind == "KICKED":
+                kicked_frame.pack(fill="both", expand=True)
+            else:
+                closed_frame.pack(fill="both", expand=True)
+
         # The connection to the server was lost, so go back to the join screen
         elif kind == "CONNECTION_CLOSED":
             connection["sock"] = None
@@ -818,6 +937,8 @@ def check_queue():
             question_frame.pack_forget()
             leaderboard_frame.pack_forget()
             scoreboard_frame.pack_forget()
+            kicked_frame.pack_forget()
+            closed_frame.pack_forget()
             root.geometry("400x500")
             join_frame.pack(fill="both", expand=True)
             status_label.config(text="Lost the connection to the server.", fg="red")
