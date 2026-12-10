@@ -129,11 +129,17 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 - A right answer scores `round(1000 * (1 - (t / T) / 2))`, so 500 to 1,000. A wrong answer or no answer scores 0.
 - When a student disconnects in the lobby, they are removed. During a quiz they stay on the leaderboard with the points they have, and the game goes on without them. There is no rejoining.
 - When the admin disconnects, rooms still in the lobby are closed with `ROOM_CLOSED`. Rooms that already started play to the end.
-- A message with a bad CRC gets `ERROR bad_crc` and is otherwise ignored. A message the server cannot read gets `bad_message`, and an unknown type gets `unknown_type`.
+- A message with a bad CRC gets `ERROR bad_crc` with `request: null` and is otherwise ignored. A message the server cannot read gets `bad_message`, and an unknown type gets `unknown_type`.
+
+## Admin room lifecycle
+
+- An `OK` reply to `START_QUIZ` means the request was accepted. The admin client stays in its starting state until the first `QUESTION` arrives, then marks that room as running.
+- `LEADERBOARD` includes the room `code` and marks that room ended.
+- When `END_QUIZ` succeeds for a room still in the lobby, the admin client marks it closed locally. The server sends `ROOM_CLOSED` to students, not to the admin.
+- `QUESTION` has no room `code`. Until that field is added to the server message, the admin client allows only one running quiz at a time so it can route question updates reliably. It can keep multiple rooms open and track them separately by code.
 
 ## Left for the clients
 
-- Admin window: login, quiz builder, quiz list, creating rooms, the lobby view with kick, start and end. It can run several rooms at once, so it has to keep messages apart by their `code`.
+- Admin window: login, quiz builder, quiz list, room creation, lobby controls, and the one-shot CRC test switch are implemented. Add the room code to `QUESTION` before supporting multiple simultaneous running quizzes in the admin window.
 - Student window: join with code and nickname, lobby, question with a 20-second countdown, result, leaderboard. Show `KICKED` and `ROOM_CLOSED` too.
-- The CRC test switch in a window, which is `send(..., corrupt=True)`.
 - A fake server that replays canned messages, if you want to test the windows without the real one.
