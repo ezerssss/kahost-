@@ -139,7 +139,7 @@ def join(client, message):
     if name in room["players"]:
         return refuse("name_taken")
 
-    send_to(client, ok() | {"request": "JOIN"})
+    send_to(client, {"type": "OK", "request": "JOIN"})
     add_player(room, client, name)
     print(f"{name} joined room {room['code']}")
 
@@ -211,19 +211,20 @@ def handle(client, line):
     try:
         message = decode(line)
     except ValueError:
-        send_to(client, refuse("bad_message") | {"request": None})
+        send_to(client, {"type": "ERROR", "reason": "bad_message", "request": None})
         return
 
     if message is None:
         print(f"Rejected a message with a bad CRC: {line}")
-        send_to(client, refuse("bad_crc") | {"request": None})
+        send_to(client, {"type": "ERROR", "reason": "bad_crc", "request": None})
         return
 
     kind = request_type(message)
     reply = reply_to(client, kind, message)
 
     if reply is not None:
-        send_to(client, reply | {"request": kind})
+        reply["request"] = kind
+        send_to(client, reply)
 
 
 def leave(client):
