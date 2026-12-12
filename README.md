@@ -70,27 +70,43 @@ Example:
 
 ## Running It
 
-Start the server with `python server.py`. It listens on port 5000, and the admin password is `kahost`. Clients connect with the server laptop's IP address. See [docs/protocol.md](docs/protocol.md) for every message and how to build a client on top of the server.
-
-### Admin client
-
-With the server running, start the admin window from the project root in a separate terminal:
+Start the server on one laptop:
 
 ```
-python -m admin.app
+python server.py
 ```
 
-Enter the server laptop's host address and the admin password. The client uses `protocol.PORT` (5000) by default. It supports quiz creation, room creation, student lobby controls, and starting or ending quizzes. See [admin/README.md](admin/README.md) for the client layout and workflow details.
+It listens on port 5000, and the admin password is `kahost`. Clients connect with the server laptop's IP address on the LAN. See [docs/protocol.md](docs/protocol.md) for every message the server sends and accepts.
 
-### Student client
+### Admin window
 
-With the server running, start a student window from the project root:
+In another terminal, from the project root:
 
 ```
-python -m student.app
+python admin.py
 ```
 
-Enter the server laptop's address, the room code the admin shares, and a nickname. Start one window per student.
+Log in with the server's address and the admin password. The dashboard lists the saved quizzes. **New quiz** opens the quiz builder. Select a quiz and press **Create room** to get a join code, and a window opens for that room. In the room window you can see who joined, kick a student, start the quiz, and end it. Closing a room window only hides it. Double-click the room in the dashboard to open it again.
+
+To demonstrate the CRC check, tick **Corrupt the next message (CRC test)** before any action. That one message is sent with a broken CRC, the server rejects it, and the window shows the rejection.
+
+### Student window
+
+From the project root, start one window per student:
+
+```
+python student.py
+```
+
+Enter the server's address, the room code from the admin, and a nickname.
+
+### Tests
+
+The tests start a real server on a free port and talk to it over TCP. They do not need a display.
+
+```
+python -m unittest tests.test_server
+```
 
 ## Timeline
 

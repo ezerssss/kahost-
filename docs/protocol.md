@@ -10,7 +10,11 @@ This is what the server does and every message it sends and accepts. If you buil
 | `server.py` | Accepts connections, one thread per client, and answers every request. |
 | `game.py` | Rooms, the question loop, the timer, scoring, and the leaderboard. |
 | `quizzes.py` | Saves and loads quizzes as JSON files in `quizzes/`. |
+| `client.py` | The connection both windows share: a reading thread and a message queue. |
+| `admin.py` | The admin window. |
+| `student.py` | The student window. |
 | `text_client.py` | A text-only client for testing the server without a window. |
+| `tests/test_server.py` | Tests that run the server and talk to it over TCP. |
 | `quizzes/networking-basics.json` | A quiz written by hand, so a full game can run before the quiz builder exists. |
 
 ## Running it
@@ -84,7 +88,7 @@ Only `ADMIN_LOGIN` works before the admin logs in. Every other admin message get
 
 A quiz has a title and at least one question. Each question has 4 non-empty `options` and an `answer`, which is the index of the right option, 0 to 3. The quiz `id` is the title in lowercase with dashes, so "Networking Basics" is saved as `quizzes/networking-basics.json`. Two quizzes cannot have the same title.
 
-`END_QUIZ` in the lobby closes the room, and its students get `ROOM_CLOSED`. During a quiz it stops after the current question, and everyone gets the `LEADERBOARD`.
+`END_QUIZ` in the lobby closes the room, and its students get `ROOM_CLOSED`. During a quiz it closes the current question at once, so anyone who has not answered scores 0 for it, and everyone gets the `LEADERBOARD`.
 
 ## Student to server
 
@@ -131,9 +135,3 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 - When the admin disconnects, rooms still in the lobby are closed with `ROOM_CLOSED`. Rooms that already started play to the end.
 - A message with a bad CRC gets `ERROR bad_crc` with `request: null` and is otherwise ignored. A message the server cannot read gets `bad_message`, and an unknown type gets `unknown_type`.
 
-## Admin room lifecycle
-
-- An `OK` reply to `START_QUIZ` means the request was accepted. The admin client stays in its starting state until the first `QUESTION` arrives, then marks that room as running.
-- `LEADERBOARD` includes the room `code` and marks that room ended.
-- When `END_QUIZ` succeeds for a room still in the lobby, the admin client marks it closed locally. The server sends `ROOM_CLOSED` to students, not to the admin.
-- `QUESTION` and `LEADERBOARD` carry the room `code`, so the admin client can run several quizzes at once and route each message to its own room.
