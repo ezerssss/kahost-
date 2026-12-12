@@ -82,6 +82,16 @@ python -m admin.app
 
 Enter the server laptop's host address and the admin password. The client uses `protocol.PORT` (5000) by default. It supports quiz creation, room creation, student lobby controls, and starting or ending quizzes. See [admin/README.md](admin/README.md) for the client layout and workflow details.
 
+### Student client
+
+With the server running, start a student window from the project root:
+
+```
+python -m student.app
+```
+
+Enter the server laptop's address, the room code the admin shares, and a nickname. Start one window per student.
+
 ## Timeline
 
 | Date         | Objective                                                     |

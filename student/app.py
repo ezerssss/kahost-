@@ -739,6 +739,9 @@ def check_queue():
             quiz["popup_at"] = None
             quiz["popup_close_at"] = None
 
+            # Start the bar purple again, since it turned red at the end of the last question
+            timer_canvas.itemconfig(timer_fill, fill=purple)
+
         # The server said our answer was not accepted (for example, we were too late)
         elif kind == "ERROR" and message.get("request") == "ANSWER":
             reason = message.get("reason")

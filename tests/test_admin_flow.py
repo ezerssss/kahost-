@@ -98,8 +98,10 @@ def make_app(*rooms):
     app.room_views = {}
     app.quiz_by_id = {}
     app.pending_create_quiz = None
-    app.active_room_code = None
     app.password = ""
+    app.crc_test_var = Mock(get=Mock(return_value=False))
+    app.crc_test_feedback = Mock()
+    app.crc_test_requests = []
     app.login_view = None
     app.dashboard = FakeDashboard()
     app.editor = None
@@ -111,9 +113,10 @@ class AdminControllerTests(unittest.TestCase):
         first = make_room("1234", state="starting")
         second = make_room("5678")
         app = make_app(first, second)
-        app.active_room_code = "1234"
 
-        app._handle_message({"type": "QUESTION", "number": 1, "total": 1, "text": "Q"})
+        app._handle_message(
+            {"type": "QUESTION", "code": "1234", "number": 1, "total": 1, "text": "Q"}
+        )
 
         self.assertEqual(first["state"], "running")
         self.assertEqual(second["state"], "lobby")
@@ -137,8 +140,9 @@ class AdminControllerTests(unittest.TestCase):
         app._handle_message({"type": "OK", "request": "START_QUIZ"})
 
         self.assertEqual(room["state"], "starting")
-        self.assertEqual(app.active_room_code, "1234")
-        app._handle_message({"type": "QUESTION", "number": 1, "total": 1, "text": "Q"})
+        app._handle_message(
+            {"type": "QUESTION", "code": "1234", "number": 1, "total": 1, "text": "Q"}
+        )
         self.assertEqual(room["state"], "running")
 
     def test_room_created_message_builds_code_scoped_lobby(self):
@@ -186,16 +190,24 @@ class AdminControllerTests(unittest.TestCase):
         )
         self.assertEqual(second["state"], "closed")
 
-    def test_second_room_start_is_blocked_while_another_is_active(self):
-        active = make_room("1234", state="starting")
-        target = make_room("5678")
-        app = make_app(active, target)
+    def test_two_rooms_run_at_once_and_questions_go_to_their_own_room(self):
+        first = make_room("1234", state="running")
+        second = make_room("5678")
+        app = make_app(first, second)
 
         app._room_action("START_QUIZ", "5678")
+        app.connection.send.assert_called_once()
+        self.assertEqual(second["state"], "starting")
 
-        app.connection.send.assert_not_called()
-        self.assertEqual(target["state"], "lobby")
-        self.assertIn("QUESTION", target["status"])
+        app._handle_message(
+            {"type": "QUESTION", "code": "5678", "number": 1, "total": 2, "text": "B"}
+        )
+        app._handle_message(
+            {"type": "QUESTION", "code": "1234", "number": 2, "total": 2, "text": "A"}
+        )
+        self.assertEqual(second["state"], "running")
+        self.assertEqual(first["question"]["text"], "A")
+        self.assertEqual(second["question"]["text"], "B")
 
     def test_wrong_password_feedback_and_disconnect_disable_rooms(self):
         login = Mock()
@@ -455,7 +467,7 @@ class TcpAdminFlowTests(unittest.TestCase):
         admin.send({"type": "START_QUIZ", "code": code})
         self.wait_for(admin, "OK", "START_QUIZ")
         question = self.wait_for(admin, "QUESTION")
-        self.assertNotIn("code", question)
+        self.assertEqual(question["code"], code)
         self.wait_for(student, "QUESTION")
         student.send({"type": "ANSWER", "choice": 0})
         self.wait_for(student, "OK", "ANSWER")
@@ -566,7 +578,7 @@ class ServerFlowTests(unittest.TestCase):
         self.request(self.admin, {"type": "START_QUIZ", "code": code})
         self.assertEqual(self.admin_socket.latest("OK", "START_QUIZ")["request"], "START_QUIZ")
         question = self.admin_socket.wait_for("QUESTION")
-        self.assertNotIn("code", question)
+        self.assertEqual(question["code"], code)
         self.request(student, {"type": "ANSWER", "choice": 0})
         result = student_socket.wait_for("RESULT")
         self.assertTrue(result["correct"])

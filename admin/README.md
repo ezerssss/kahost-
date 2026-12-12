@@ -31,4 +31,4 @@ To demonstrate CRC validation, select **Corrupt next message (CRC test)** before
 - `quiz_editor.py` contains the new quiz form and question builder.
 - `room_view.py` displays one room's state, students, leaderboard, and room actions.
 
-The application matches request replies using their `request` field and associates room messages with their `code` where the protocol provides one. `QUESTION` currently has no room code, so the client cannot reliably track simultaneous running quizzes; it prevents starting another quiz while one is running. See [../docs/protocol.md](../docs/protocol.md) for the message contract and lifecycle details.
+The application matches each reply to its request by the reply's `request` field, and routes every room message to its room by the message's `code`, so several quizzes can run at once. See [../docs/protocol.md](../docs/protocol.md) for the message contract and lifecycle details.
