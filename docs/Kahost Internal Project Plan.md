@@ -18,7 +18,7 @@ The proposal is due as a PDF by 10:00 AM on Nov 23, 2026. Everything the profess
 
 | Requirement | Where we stand |
 | --- | --- |
-| Group of 2 to 3 members | Done: 2 members |
+| Group of 2 to 3 members | Done: 3 members |
 | Title | Decided: "Kahost: A Multi-Room Client-Server Quiz Game Using TCP Sockets" |
 | Overview and purpose | Decided: see Overview |
 | Core features | Decided: see Core features |
@@ -124,7 +124,7 @@ A student's answer goes to the server, and the server decides the score and tell
 
 ## Message protocol
 
-Every message is one line: an 8-character CRC-32 checksum in hex, a space, then one JSON object with a `type` field that says what it is, ending in a newline. We have both agreed on this message list. It is the contract between the server half and the client half.
+Every message is one line: an 8-character CRC-32 checksum in hex, a space, then one JSON object with a `type` field that says what it is, ending in a newline. We have all agreed on this message list. It is the contract between the server half and the client half.
 
 ```
 4681d619 {"type": "JOIN", "code": "4821", "name": "Ana"}
@@ -161,15 +161,16 @@ To show it working in the demo, a client gets a test switch that changes one cha
 
 ## Work split
 
-One of us builds the server and the other builds the two client windows. The message protocol sits between the halves, so each of us can build and test without waiting for the other.
+Each of us builds one part: the server, the admin window, or the student window. The message protocol sits between the parts, so each of us can build and test without waiting for the others.
 
 | Who | Owns |
 | --- | --- |
-| Member A: @Ezra Magbanua | Server: connections and threads, rooms and join codes, the question loop and timer, scoring, kicks and disconnects, saving quizzes to JSON |
-| Member B: Rei Jansen Buerom | Clients: admin window (login, quiz builder, room control, lobby view) and student window (join, lobby, question, result, leaderboard) |
-| Both | Agreeing on the message list, testing on several laptops, the proposal and final documentation |
+| @Ezra Magbanua | Server: connections and threads, rooms and join codes, the question loop and timer, scoring, kicks and disconnects, saving quizzes to JSON |
+| Rei Jansen Buerom | Admin window: login, quiz builder, room control, lobby view |
+| Francis Eugene Young | Student window: join, lobby, question, result, leaderboard |
+| All three | Agreeing on the message list, testing on several laptops, the proposal and final documentation |
 
-Member A can test the server with a small text-only script before the GUI exists. Member B can test the windows against a fake server that replays canned messages.
+The server can be tested with a small text-only script before either window exists, and each window can be tested against the real server as soon as it accepts connections.
 
 ## Timeline
 
@@ -190,7 +191,7 @@ Nothing blocks the proposal now. The rest can wait until we start building.
 
 - [x] Pick a title that is clear, descriptive, and concise
 - [ ] Confirm the real final deadline with the professor, since December 4 is our assumption
-- [x] Decide who is Member A (server) and who is Member B (clients)
+- [x] Decide who builds the server, the admin window, and the student window
 - [x] Review the message list together and agree on it
 - [x] Choose the CRC implementation: Python's built-in `zlib.crc32`
 - [x] Agree on the question timer and the scoring formula for the speed bonus
