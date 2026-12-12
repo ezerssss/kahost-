@@ -23,7 +23,6 @@ class AdminApp:
         self.room_views = {}
         self.quiz_by_id = {}
         self.pending_create_quiz = None
-        self.active_room_code = None
         self.password = ""
         self.crc_test_var = tk.BooleanVar(value=False)
         self.crc_test_feedback = tk.StringVar(value="")
@@ -260,8 +259,6 @@ class AdminApp:
                     room["pending"].discard(request)
                     if request == "START_QUIZ" and room["state"] == "starting":
                         room["state"] = "lobby"
-                        if self.active_room_code == room["code"]:
-                            self.active_room_code = None
                     room["status"] = "Server rejected this action: invalid CRC."
                     room["status_error"] = True
                     self._refresh_room(room["code"])
@@ -390,25 +387,6 @@ class AdminApp:
             self._refresh_room(code)
             return
         if request == "START_QUIZ":
-            active = next(
-                (
-                    other
-                    for other in self.rooms.values()
-                    if other["code"] != code
-                    and other["state"] in ("starting", "running", "ending")
-                ),
-                None,
-            )
-            if active is not None:
-                phase = "starting" if active["state"] == "starting" else "running"
-                room["status"] = (
-                    f"Room {active['code']} is already {phase}. The server's QUESTION "
-                    "messages do not include a room code, so only one quiz can run "
-                    "at a time in this client."
-                )
-                room["status_error"] = True
-                self._refresh_room(code)
-                return
             room["state"] = "starting"
             room["status"] = "Starting quiz…"
         elif request == "END_QUIZ":
@@ -436,7 +414,6 @@ class AdminApp:
         if request == "START_QUIZ":
             room["state"] = "starting"
             room["status"] = "Start accepted. Waiting for the first question."
-            self.active_room_code = room["code"]
         elif request == "END_QUIZ":
             if room["state"] == "lobby":
                 room["state"] = "closed"
@@ -458,13 +435,10 @@ class AdminApp:
             if reason == "already_started":
                 room["state"] = "starting"
                 room["status"] = "Quiz is starting. Waiting for its first question."
-                self.active_room_code = room["code"]
             else:
                 room["state"] = "lobby"
         if reason == "no_room":
             room["state"] = "closed"
-            if self.active_room_code == room["code"]:
-                self.active_room_code = None
         messages = {
             "no_room": "The server no longer has this room.",
             "already_started": "Quiz already started. Waiting for its next question.",
@@ -494,9 +468,7 @@ class AdminApp:
         self._refresh_room(room["code"])
 
     def _question_received(self, message):
-        # QUESTION has no room code in the current protocol. The client limits
-        # active quizzes to one so this event can be assigned without guessing.
-        room = self.rooms.get(self.active_room_code)
+        room = self.rooms.get(message.get("code"))
         if room is None or room["state"] not in ("starting", "running", "ending"):
             return
         if room["state"] in ("starting", "lobby"):
@@ -536,8 +508,6 @@ class AdminApp:
             room["results"].extend(["Question accuracy", *accuracy])
         room["status"] = "Quiz ended. Final leaderboard received."
         room["status_error"] = False
-        if self.active_room_code == room["code"]:
-            self.active_room_code = None
         self._refresh_room(room["code"])
 
     def _room_closed(self, message):
@@ -546,8 +516,6 @@ class AdminApp:
             return
         room["state"] = "closed"
         room["status"] = "Room closed."
-        if self.active_room_code == room["code"]:
-            self.active_room_code = None
         self._refresh_room(room["code"])
 
     def _refresh_room(self, code):
@@ -619,4 +587,8 @@ def main():
     root = tk.Tk()
     AdminApp(root)
     root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
 

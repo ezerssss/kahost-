@@ -138,6 +138,7 @@ def ask(room, number):
         room,
         {
             "type": "QUESTION",
+            "code": room["code"],
             "number": number + 1,
             "total": len(room["quiz"]["questions"]),
             "text": question["text"],

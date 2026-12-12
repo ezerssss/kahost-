@@ -104,7 +104,7 @@ The "room" is every connected student in it plus the admin who opened it.
 | `QUIZ_LIST` | admin | `quizzes`: `[{"id", "title", "questions"}]`, where `questions` is how many it has |
 | `ROOM_CREATED` | admin | `code`, `quiz` |
 | `LOBBY_UPDATE` | room | `code`, `quiz` (the title), `players`: names of the connected students |
-| `QUESTION` | room | `number` (from 1), `total`, `text`, `options`, `seconds` |
+| `QUESTION` | room | `code`, `number` (from 1), `total`, `text`, `options`, `seconds` |
 | `RESULT` | each student | `correct`, `answer` (index of the right option), `points` (this question), `score` (total so far) |
 | `LEADERBOARD` | room | `code`, `ranking`: `[{"name", "score", "time"}]`, `accuracy`: `[{"question", "percent"}]` |
 | `KICKED` | the kicked student | `code` |
@@ -136,10 +136,4 @@ The first name in `ranking` is the top scorer. `time` is the student's total ans
 - An `OK` reply to `START_QUIZ` means the request was accepted. The admin client stays in its starting state until the first `QUESTION` arrives, then marks that room as running.
 - `LEADERBOARD` includes the room `code` and marks that room ended.
 - When `END_QUIZ` succeeds for a room still in the lobby, the admin client marks it closed locally. The server sends `ROOM_CLOSED` to students, not to the admin.
-- `QUESTION` has no room `code`. Until that field is added to the server message, the admin client allows only one running quiz at a time so it can route question updates reliably. It can keep multiple rooms open and track them separately by code.
-
-## Left for the clients
-
-- Admin window: login, quiz builder, quiz list, room creation, lobby controls, and the one-shot CRC test switch are implemented. Add the room code to `QUESTION` before supporting multiple simultaneous running quizzes in the admin window.
-- Student window: join with code and nickname, lobby, question with a 20-second countdown, result, leaderboard. Show `KICKED` and `ROOM_CLOSED` too.
-- A fake server that replays canned messages, if you want to test the windows without the real one.
+- `QUESTION` and `LEADERBOARD` carry the room `code`, so the admin client can run several quizzes at once and route each message to its own room.
