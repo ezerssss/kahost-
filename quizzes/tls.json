@@ -1,0 +1,35 @@
+{
+  "title": "TLS",
+  "questions": [
+    {
+      "text": "What does TLS stand for?",
+      "options": [
+        "Transfer Link Service",
+        "Trusted Login System",
+        "Total Layer Shield",
+        "Transport Layer Security"
+      ],
+      "answer": 3
+    },
+    {
+      "text": "What does a server send to prove who it is during the TLS handshake?",
+      "options": ["A password", "A certificate", "A MAC address", "A cookie"],
+      "answer": 1
+    },
+    {
+      "text": "Which port does HTTPS use by default?",
+      "options": ["21", "80", "443", "8080"],
+      "answer": 2
+    },
+    {
+      "text": "After the handshake, what kind of encryption protects the data?",
+      "options": ["Symmetric", "Asymmetric", "None", "Hashing only"],
+      "answer": 0
+    },
+    {
+      "text": "Which older protocol did TLS replace?",
+      "options": ["SSH", "SSL", "SMTP", "SNMP"],
+      "answer": 1
+    }
+  ]
+}
