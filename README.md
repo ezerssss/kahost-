@@ -18,8 +18,8 @@ Kahoot-style quiz game where one server hosts many quiz rooms at once over TCP s
 
 ## Demo / Screenshot
 
-<img alt="Student window: lobby, question, result, and podium" src="docs/screenshots/student.png" />
-<img alt="Admin window: dashboard and a finished room" src="docs/screenshots/admin.png" />
+<img alt="Student window: lobby, question, result, and podium" src="screenshots/student.png" />
+<img alt="Admin window: dashboard and a finished room" src="screenshots/admin.png" />
 
 ## Running it
 
@@ -40,9 +40,9 @@ Python · TCP sockets · Threads · Tkinter
 - Built by Rei Jansen Buerom, Ezra Magbanua, and Francis Eugene Young.
 - Each message is one line: a CRC-32 checksum, then the JSON. The receiver recomputes the checksum and rejects the message if it doesn't match.
 
-  ```
-  4681d619 {"type": "JOIN", "code": "4821", "name": "Ana"}
-  ```
+    ```
+    4681d619 {"type": "JOIN", "code": "4821", "name": "Ana"}
+    ```
 
 - TCP already has a 16-bit checksum, so this check should never fail in normal use. CRC-32 adds a stronger end-to-end check on top.
 - The server runs one thread per client, with a lock around the shared room data.
