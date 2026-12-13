@@ -1,0 +1,30 @@
+{
+  "title": "Application Layer",
+  "questions": [
+    {
+      "text": "Which protocol turns a domain name into an IP address?",
+      "options": ["DHCP", "DNS", "ARP", "FTP"],
+      "answer": 1
+    },
+    {
+      "text": "Which protocol sends email between mail servers?",
+      "options": ["POP3", "IMAP", "SMTP", "SNMP"],
+      "answer": 2
+    },
+    {
+      "text": "Which protocol gives a new device an IP address automatically?",
+      "options": ["DHCP", "DNS", "NAT", "ICMP"],
+      "answer": 0
+    },
+    {
+      "text": "Which port does DNS usually use?",
+      "options": ["25", "53", "110", "143"],
+      "answer": 1
+    },
+    {
+      "text": "Which protocol lets you log in to a remote machine securely?",
+      "options": ["Telnet", "FTP", "HTTP", "SSH"],
+      "answer": 3
+    }
+  ]
+}

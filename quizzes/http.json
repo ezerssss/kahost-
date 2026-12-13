@@ -1,0 +1,30 @@
+{
+  "title": "HTTP",
+  "questions": [
+    {
+      "text": "Which HTTP method usually sends form data to create something?",
+      "options": ["GET", "POST", "HEAD", "OPTIONS"],
+      "answer": 1
+    },
+    {
+      "text": "What does the status code 404 mean?",
+      "options": ["OK", "Moved Permanently", "Not Found", "Server Error"],
+      "answer": 2
+    },
+    {
+      "text": "Which range of status codes means the server had an error?",
+      "options": ["2xx", "3xx", "4xx", "5xx"],
+      "answer": 3
+    },
+    {
+      "text": "Which header names the website when many sites share one IP address?",
+      "options": ["Host", "Accept", "Cookie", "Server"],
+      "answer": 0
+    },
+    {
+      "text": "HTTP is stateless. What lets a browser stay logged in between requests?",
+      "options": ["A certificate", "A checksum", "A cookie", "A port number"],
+      "answer": 2
+    }
+  ]
+}
