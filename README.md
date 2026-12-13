@@ -24,14 +24,12 @@ Kahoot-style quiz game where one server hosts many quiz rooms at once over TCP s
 ## Running it
 
 ```sh
-python server.py                 # the server, on port 5000; the admin password is kahost
-python admin.py                  # the admin window
-python student.py                # a student window; start one per student
-python text_client.py <host>     # type raw JSON messages; start a line with ! to break its CRC
-python -m unittest tests.test_server
+python server.py     # the server, on port 5000; the admin password is kahost
+python admin.py      # the admin window
+python student.py    # a student window; start one per student
 ```
 
-Clients connect with the server laptop's IP address on the LAN. The tests start their own server on a free port and need no display.
+Clients connect with the server laptop's IP address on the LAN.
 
 ## Tech Stack
 
@@ -48,4 +46,3 @@ Python · TCP sockets · Threads · Tkinter
 
 - TCP already has a 16-bit checksum, so this check should never fail in normal use. CRC-32 adds a stronger end-to-end check on top.
 - The server runs one thread per client, with a lock around the shared room data.
-- [docs/protocol.md](docs/protocol.md) lists every message and its fields. The [internal project plan](docs/Kahost%20Internal%20Project%20Plan.md) has the design decisions and the timeline.
